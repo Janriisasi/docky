@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import Lenis from 'lenis';
+import 'lenis/dist/lenis.css';
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 /** CSS custom properties in inline styles. */
 export const vars = (o) => o;
@@ -16,8 +18,8 @@ export const ramp = (a, b) => `clamp(0, calc((var(--p) - ${a}) / ${(b - a).toFix
  *  - sets data-step on scenes with data-steps="n"
  *  - moves [data-parallax="0.2"] vertically and [data-drift="-0.3"] horizontally
  *    (measured from the parent's box, so the element's own transform never feeds back)
- *  - adds inertial wheel smoothing on desktop. Disabled for touch, prefers-reduced-motion,
- *    pinch-zoom; keyboard, scrollbar drags and find-in-page stay native.
+ *  - smooths wheel and trackpad scrolling with Lenis. Touch stays native, and Lenis
+ *    turns smoothing off for prefers-reduced-motion.
  * Returns scrollTo(y) for anchor links.
  */
 export function useLandingScroll(rootRef) {
@@ -29,7 +31,6 @@ export function useLandingScroll(rootRef) {
     if (!el) return;
     const doc = document.documentElement;
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const coarse = matchMedia('(pointer: coarse)').matches;
     const small = window.innerWidth < 768;
     const scenes = [...el.querySelectorAll('[data-scene]')];
     const pars = [...el.querySelectorAll('[data-parallax]')];
@@ -70,62 +71,19 @@ export function useLandingScroll(rootRef) {
     const request = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
-    // ---- inertial wheel scrolling
-    let target = window.scrollY;
-    let current = window.scrollY;
-    let animating = false;
-    let raf = 0;
-    const maxY = () => doc.scrollHeight - window.innerHeight;
-    const jump = (y) => window.scrollTo({ top: y, behavior: 'instant' });
-    const tick = () => {
-      current += (target - current) * 0.12;
-      if (Math.abs(target - current) < 0.5) {
-        current = target;
-        animating = false;
-      }
-      jump(current);
-      if (animating) raf = requestAnimationFrame(tick);
-    };
-    const glideTo = (y) => {
-      target = clamp(y, 0, maxY());
-      if (!animating) {
-        animating = true;
-        current = window.scrollY;
-        raf = requestAnimationFrame(tick);
-      }
-    };
-    const onWheel = (e) => {
-      if (e.ctrlKey || e.metaKey || e.defaultPrevented) return;
-      e.preventDefault();
-      if (!animating) {
-        target = window.scrollY;
-        current = window.scrollY;
-      }
-      glideTo(target + e.deltaY * (e.deltaMode === 1 ? 34 : e.deltaMode === 2 ? window.innerHeight : 1));
-    };
-    const onScroll = () => {
-      if (!animating) {
-        current = target = window.scrollY;
-      }
-      request();
-    };
-    const smooth = !reduce && !coarse;
-    if (smooth) {
-      window.addEventListener('wheel', onWheel, { passive: false });
-      api.current.scrollTo = glideTo;
-    } else {
-      api.current.scrollTo = (y) => window.scrollTo({ top: y, behavior: reduce ? 'auto' : 'smooth' });
-    }
-    window.addEventListener('scroll', onScroll, { passive: true });
+    // Lenis moves the real page scroll, so sticky sections and the listener below keep working.
+    const lenis = new Lenis({ autoRaf: true, lerp: 0.1 });
+    api.current.scrollTo = (y) => lenis.scrollTo(y);
+    window.addEventListener('scroll', request, { passive: true });
     window.addEventListener('resize', request);
     update();
     // Layout settles after fonts load; re-measure once.
     document.fonts?.ready.then(request);
     return () => {
-      cancelAnimationFrame(raf);
+      lenis.destroy();
+      api.current.scrollTo = (y) => window.scrollTo({ top: y, behavior: 'smooth' });
       cancelAnimationFrame(frame);
-      window.removeEventListener('wheel', onWheel);
-      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('scroll', request);
       window.removeEventListener('resize', request);
     };
   }, [rootRef]);
