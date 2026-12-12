@@ -4,18 +4,18 @@ import { useInView } from './scroll';
 const FACTS = [
   {
     icon: 'lock',
-    title: 'Row-level security on every table',
-    body: 'The database decides who can read a row. An employee can’t open a colleague’s unshared document by any route: screen, API or file link.',
+    title: 'Yours until you share it',
+    body: 'Your coworkers can’t open your documents unless you share them. You choose whether they can only view or also make changes.',
+  },
+  {
+    icon: 'users',
+    title: 'Only invited people get in',
+    body: 'Your company decides who joins. Without an invitation, there’s no way to create an account.',
   },
   {
     icon: 'ledger',
-    title: 'An audit log nobody can edit',
-    body: 'Every view, download, edit, share and approval is written by the database itself. Even an administrator can’t change or delete an entry.',
-  },
-  {
-    icon: 'ask',
-    title: 'AI keys stay on the server',
-    body: 'Gemini and email keys live only in server functions. Text from scanned pages is treated as data, never as instructions.',
+    title: 'A history you can trust',
+    body: 'DocKy notes who viewed, changed or shared a document, and when. Nobody can rewrite that history, not even an admin.',
   },
 ];
 function Ring({ seconds }) {
@@ -51,7 +51,7 @@ export function Security() {
     <section id="security" className="l-dark relative overflow-hidden py-28 sm:py-36">
       <div className="relative mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <h2 className="max-w-3xl text-[2rem] font-extrabold leading-[1.08] tracking-[-0.025em] sm:text-[3.25rem]">
-          Private by default, even in a prototype.
+          Your files, seen only by the right people.
         </h2>
 
         <div ref={box} className="mt-14 grid items-center gap-14 lg:grid-cols-[1fr_auto]">
@@ -75,15 +75,15 @@ export function Security() {
               {/* sized to the ring's own box, so the text is centred on the circle */}
               <div className="absolute inset-0 flex flex-col items-center justify-center px-10 text-center">
                 <span className="font-mono text-[3.25rem] font-semibold leading-none tabular-nums">
-                  0:{String(s).padStart(2, '0')}
+                  {s === 60 ? '1:00' : `0:${String(s).padStart(2, '0')}`}
                 </span>
                 <span className="mt-2 text-[15px] leading-tight text-steel">
-                  {s === 0 ? 'link expired' : 'until the link expires'}
+                  {s === 0 ? 'link closed' : 'until the link closes'}
                 </span>
               </div>
             </div>
             <p className="mx-auto mt-5 w-64 text-steel">
-              Files sit in a private bucket. You only ever get a 60-second signed link.
+              File links only work for one minute, so an old link can’t be used again later.
             </p>
           </div>
         </div>
