@@ -111,7 +111,7 @@ export default function Landing() {
       <footer className="border-t border-rule">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-8 text-[15px] text-steel sm:px-6 lg:px-8">
           <Brand />
-          <p>A prototype built for GECO Asia, Solution 14.</p>
+          <p>© {new Date().getFullYear()} DocKy. All rights reserved.</p>
           <nav className="flex gap-5" aria-label="Footer">
             <Link to="/login" className="hover:text-ink">
               Log in
