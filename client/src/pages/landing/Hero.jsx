@@ -7,8 +7,8 @@ import { vars } from './scroll';
 
 // Distant cards that drift at different speeds as you scroll (desktop only).
 const BG_CARDS = [
-  { type: 'Memo', no: 'DOC-2026-00004', title: 'Updated per diem policy', pos: 'right-[-3%] top-[14%] w-[230px] rotate-6', speed: 0.3 },
-  { type: 'Contract', no: 'DOC-2026-00008', title: 'Office lease, Atrium Building', pos: 'right-[3%] bottom-[8%] w-[230px] rotate-3', speed: 0.14 },
+  { type: 'Memo', no: 'DOC-2026-00004', title: 'Updated per diem policy', pos: 'right-3 top-[14%] w-[230px] rotate-6', speed: 0.3 },
+  { type: 'Contract', no: 'DOC-2026-00008', title: 'Office lease, Atrium Building', pos: 'right-6 bottom-[8%] w-[230px] rotate-3', speed: 0.14 },
 ];
 
 export function Hero({ onNav, signedIn }) {
@@ -37,21 +37,26 @@ export function Hero({ onNav, signedIn }) {
       className="relative flex items-center overflow-hidden pb-10 pt-24 lg:min-h-svh lg:pb-8 lg:pt-20"
     >
       <div className="pointer-events-none absolute inset-0 hidden lg:block" aria-hidden>
-        {BG_CARDS.map((c, i) => (
-          <div key={c.no} className={`absolute ${c.pos}`}>
-            <div data-parallax={c.speed} className="parallax">
-              <div className="tilt" style={vars({ '--d': 8 + i * 6 })}>
-                <MockCard type={c.type} no={c.no} className="floaty opacity-70" style={vars({ '--i': i })}>
-                  <p className="truncate font-bold">{c.title}</p>
-                  <p className="text-steel">&nbsp;</p>
-                </MockCard>
+        {/* same width and padding as the nav, so the background cards stay inside the margins */}
+        <div className="mx-auto h-full max-w-6xl px-8">
+          <div className="relative h-full">
+            {BG_CARDS.map((c, i) => (
+              <div key={c.no} className={`absolute ${c.pos}`}>
+                <div data-parallax={c.speed} className="parallax">
+                  <div className="tilt" style={vars({ '--d': 8 + i * 6 })}>
+                    <MockCard type={c.type} no={c.no} className="floaty opacity-70" style={vars({ '--i': i })}>
+                      <p className="truncate font-bold">{c.title}</p>
+                      <p className="text-steel">&nbsp;</p>
+                    </MockCard>
+                  </div>
+                </div>
               </div>
-            </div>
+            ))}
           </div>
-        ))}
+        </div>
       </div>
 
-      <div className="relative mx-auto grid w-full max-w-7xl items-center gap-10 px-4 sm:px-6 lg:grid-cols-[1.2fr_1fr] lg:gap-8 lg:px-8">
+      <div className="relative mx-auto grid w-full max-w-6xl items-center gap-10 px-4 sm:px-6 lg:grid-cols-[1.1fr_1fr] lg:gap-8 lg:px-8">
         <div className="relative z-10">
           {/* The headline is written on the ruling, like a card. */}
           <h1
@@ -111,7 +116,7 @@ export function Hero({ onNav, signedIn }) {
 
         {/* Paper in, card out. Loops on its own. Height follows the viewport. */}
         <div className="relative mx-auto h-[clamp(300px,58vh,500px)] w-full max-w-[560px]" aria-hidden>
-          <div data-parallax="0.1" className="parallax absolute left-0 top-[6%] w-[47%]">
+          <div data-parallax="0.1" className="parallax absolute left-0 top-[6%] w-[45%]">
             <div className="tilt" style={vars({ '--d': 14, '--r': '-4deg' })}>
               <div className="relative">
                 <Paper style={{ fontSize: 'clamp(7px, min(0.85vw, 1.5vh), 11px)' }} />
@@ -121,7 +126,7 @@ export function Hero({ onNav, signedIn }) {
               </div>
             </div>
           </div>
-          <div data-parallax="0.22" className="parallax absolute right-0 top-[20%] w-[60%]">
+          <div data-parallax="0.22" className="parallax absolute right-3 top-[20%] w-[64%]">
             <div className="tilt" style={vars({ '--d': 26, '--r': '2.5deg' })}>
               <MockCard type="Invoice" no="DOC-2026-00412" className="shadow-[0_24px_44px_-22px_rgba(10,25,40,0.5)]">
                 <p className="truncate font-bold">Visayan Office Supply invoice INV-2026-0412</p>

@@ -128,12 +128,16 @@ export function SearchDemo() {
   return (
     <section id="search" className="relative overflow-hidden py-28 sm:py-36">
       {/* oversized word drifting behind the demo */}
-      <div className="pointer-events-none absolute inset-x-0 top-10 select-none overflow-hidden" aria-hidden>
-        <div
-          data-drift="-0.35"
-          className="drift whitespace-nowrap text-[clamp(7rem,22vw,20rem)] font-extrabold leading-none tracking-[-0.06em] text-rule/45"
-        >
-          toner mango per diem lease rent invoice toner mango
+      <div className="pointer-events-none absolute inset-x-0 top-10 select-none" aria-hidden>
+        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+          <div className="flex justify-center overflow-x-clip">
+            <div
+              data-drift="-0.35"
+              className="drift w-max shrink-0 whitespace-nowrap text-[clamp(7rem,22vw,20rem)] font-extrabold leading-none tracking-[-0.06em] text-rule/45"
+            >
+              toner mango per diem lease rent invoice toner mango
+            </div>
+          </div>
         </div>
       </div>
 

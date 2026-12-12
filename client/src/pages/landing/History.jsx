@@ -70,7 +70,7 @@ export function History() {
             Deleted documents wait in Trash for 30 days. Admins can export everything as a zip any time.
           </p>
           <Button
-            className="mt-6"
+            className="-ml-[13px] mt-6 !px-3"
             icon="refresh"
             size="sm"
             variant="ghost"

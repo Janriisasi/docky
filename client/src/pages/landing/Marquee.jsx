@@ -3,8 +3,8 @@ const TYPES = ['Invoice', 'Receipt', 'Purchase order', 'Contract', 'Memo', 'Repo
 function Row({ speed, offset }) {
   const tabs = [...TYPES.slice(offset), ...TYPES.slice(0, offset)];
   return (
-    <div className="overflow-hidden">
-      <div data-drift={speed} className="drift flex w-max gap-3 pl-[10vw]">
+    <div className="flex justify-center overflow-x-clip">
+      <div data-drift={speed} className="drift flex w-max shrink-0 gap-3">
         {[...tabs, ...tabs, ...tabs].map((t, i) => (
           <div key={i} className="flex flex-col">
             <span className="ml-5 w-fit rounded-t-[4px] border border-b-0 border-rule bg-card px-5 pb-1.5 pt-2 text-[1.35rem] font-extrabold tracking-[-0.01em] sm:text-[1.75rem]">
@@ -29,9 +29,11 @@ export function Marquee() {
           gets wrong.
         </p>
       </div>
-      <div className="space-y-4" aria-hidden>
-        <Row speed={-0.45} offset={0} />
-        <Row speed={0.45} offset={4} />
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8" aria-hidden>
+        <div className="space-y-4">
+          <Row speed={-0.45} offset={0} />
+          <Row speed={0.45} offset={4} />
+        </div>
       </div>
     </section>
   );
