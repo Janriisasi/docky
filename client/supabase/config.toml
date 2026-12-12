@@ -1,0 +1,15 @@
+project_id = "docky"
+
+# Minimal config for `supabase functions deploy`. All DocKy functions require a valid user JWT.
+[functions.process-document]
+verify_jwt = true
+entrypoint = "./functions/process-document/index.js"
+[functions.ask-document]
+verify_jwt = true
+entrypoint = "./functions/ask-document/index.js"
+[functions.ask-documents]
+verify_jwt = true
+entrypoint = "./functions/ask-documents/index.js"
+[functions.send-invite]
+verify_jwt = true
+entrypoint = "./functions/send-invite/index.js"

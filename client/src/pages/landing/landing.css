@@ -1,0 +1,54 @@
+/* Landing page motion + dark sections. Scroll-driven pieces read --p (0..1), written by scroll.ts. */
+[data-scene] { --p: 0; }
+
+.parallax { transform: translate3d(0, var(--py, 0px), 0); will-change: transform; }
+.drift    { transform: translate3d(var(--px, 0px), 0, 0); will-change: transform; }
+
+/* Pointer tilt: --mx/--my in -1..1 set on the hero; --d is each layer's depth in px. */
+.tilt {
+  transform: translate3d(calc(var(--mx, 0) * var(--d, 10) * 1px), calc(var(--my, 0) * var(--d, 10) * 1px), 0) rotate(var(--r, 0deg));
+  transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* A deeper enamel-green world for the security and assistant sections. Re-points the tokens. */
+.l-dark {
+  --desk: 12 36 32; --card: 19 50 44; --ink: 230 243 239; --steel: 148 184 175;
+  --rule: 38 76 68; --margin: 244 112 114; --cabinet: 122 216 190;
+  background: rgb(var(--desk)); color: rgb(var(--ink));
+}
+
+@keyframes beam { 0% { top: 1%; } 50% { top: 97%; } 100% { top: 1%; } }
+.beam-loop { animation: beam 4.5s ease-in-out infinite; }
+
+@keyframes fieldLoop {
+  0%, 6% { opacity: 0; transform: translateY(8px); }
+  14%, 86% { opacity: 1; transform: translateY(0); }
+  95%, 100% { opacity: 0; transform: translateY(0); }
+}
+.field-loop { opacity: 0; animation: fieldLoop 9s ease-in-out infinite; animation-delay: calc(var(--i, 0) * 0.55s); }
+
+@keyframes floaty { 0%, 100% { translate: 0 0; } 50% { translate: 0 -12px; } }
+.floaty { animation: floaty 7s ease-in-out infinite; animation-delay: calc(var(--i, 0) * -1.7s); }
+
+@keyframes caret { 50% { opacity: 0; } }
+.caret::after { content: ''; display: inline-block; width: 2px; height: 1.05em; margin-left: 2px; background: currentColor; vertical-align: -0.12em; animation: caret 1s steps(1) infinite; }
+
+@keyframes stampIn { 0% { opacity: 0; transform: scale(1.9) rotate(-14deg); } 60% { opacity: 1; transform: scale(0.94) rotate(-5deg); } 100% { opacity: 1; transform: scale(1) rotate(-6deg); } }
+
+@keyframes rowIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+.row-in { animation: rowIn 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* Story steps: only the current one is at full strength. */
+[data-scene][data-step] .story-step { opacity: 0.38; transition: opacity 0.35s, transform 0.35s; }
+[data-step='0'] .story-step[data-n='0'],
+[data-step='1'] .story-step[data-n='1'],
+[data-step='2'] .story-step[data-n='2'] { opacity: 1; transform: translateX(6px); }
+
+.link-underline { background: linear-gradient(currentColor, currentColor) 0 100% / 0 2px no-repeat; transition: background-size 0.25s; }
+.link-underline:hover { background-size: 100% 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .beam-loop, .field-loop, .floaty { animation: none; }
+  .field-loop { opacity: 1; }
+  .parallax, .drift, .tilt { transform: none; }
+}

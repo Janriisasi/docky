@@ -1,0 +1,78 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* DocKy tokens — the office card catalogue.
+   desk = the surface, card = index-card stock, rule = printed ruling,
+   margin = the red heading line on an index card, cabinet = enamel filing-cabinet green. */
+:root {
+  --desk: 233 238 242;
+  --card: 251 252 253;
+  --ink: 27 42 58;
+  --steel: 82 97 112;
+  --rule: 201 216 228;
+  --margin: 214 59 63;
+  --cabinet: 31 90 79;
+  --ok: 38 120 74;
+  --warn: 161 104 20;
+  --bad: 184 50 44;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --desk: 17 25 34;
+    --card: 24 35 46;
+    --ink: 228 236 242;
+    --steel: 147 163 178;
+    --rule: 48 64 80;
+    --margin: 240 103 106;
+    --cabinet: 104 186 167;
+    --ok: 98 196 140;
+    --warn: 227 176 75;
+    --bad: 239 111 108;
+    color-scheme: dark;
+  }
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    @apply bg-desk text-ink font-sans antialiased;
+    font-size: 16px;
+    line-height: 1.55;
+    font-feature-settings: 'ss01';
+  }
+  :focus-visible { outline: 2px solid rgb(var(--cabinet)); outline-offset: 2px; border-radius: 3px; }
+  ::selection { background: rgb(var(--cabinet) / 0.22); }
+  mark { background: transparent; color: inherit; }
+}
+
+@layer components {
+  /* Index-card stock: printed blue ruling under the heading line. */
+  .ruled {
+    background-color: rgb(var(--card));
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0, transparent 27px,
+      rgb(var(--rule) / 0.55) 27px, rgb(var(--rule) / 0.55) 28px
+    );
+    background-position: 0 6px;
+  }
+  .card-edge {
+    @apply bg-card border border-rule rounded-card;
+    box-shadow: 0 1px 0 rgb(var(--rule) / 0.9), 0 2px 0 rgb(var(--rule) / 0.45);
+  }
+  /* Search hit: an ink underline like a reader's pen, not a highlighter. */
+  .hit {
+    font-weight: 700;
+    text-decoration: underline;
+    text-decoration-color: rgb(var(--margin));
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
+  .safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 0px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
