@@ -112,7 +112,7 @@ export async function ask(question) {
   set({ pendingId: id, notice: '' });
 
   try {
-    const r = await callFunction('ask-documents', { question: text });
+    const r = await callFunction('ask-documents', { question: text, conversation_id: id });
     if (owner !== userId) return true;
     addMessage(id, { role: 'ai', text: r.answer, sources: r.sources });
     const error = await save(id, text, r);

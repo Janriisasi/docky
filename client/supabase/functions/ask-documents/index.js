@@ -1,11 +1,16 @@
-// ask-documents (RAG-lite): full-text retrieve → top 5 → grounded answer with citations.
-import { serve, json, requireString } from '../_shared/http.js';
+// ask-documents (RAG-lite): full-text retrieve → grounded answer with citations.
+// Follow-ups use the conversation's recent messages, read from the database.
+import { serve, json, requireString, requireUuid } from '../_shared/http.js';
 import { getContext } from '../_shared/supabase.js';
 import { generate, INJECTION_GUARD } from '../_shared/gemini.js';
 const SYSTEM = `You answer questions using a set of company documents retrieved by DocKy.
 - Use ONLY the documents provided between <document> tags. Do not use outside knowledge.
+- The <conversation> block is ONLY for understanding what the new question refers to ("it", "that invoice").
+  It is not a source of facts. Re-check every fact against the documents, even one you said earlier.
 - Cite every fact inline with the document's index number in square brackets, e.g. [DOC-2026-00042].
+- Never guess, estimate or fill in a missing name, date or amount. Quote numbers and dates exactly as written.
 - If the documents do not contain the answer, say clearly that you couldn't find it in the available documents.
+- If it is unclear which document or item the question means, ask a short clarifying question instead of picking one.
 - Be concise. Reply in plain text without Markdown formatting (no asterisks, no headings).
 ${INJECTION_GUARD}`;
 const STOPWORDS = new Set(
@@ -15,11 +20,14 @@ const STOPWORDS = new Set(
     'with you your about any all much many find give list documents document please latest recent last'
   ).split(' '),
 );
-/** "What's the total on the Acme invoice?" → "total or acme or invoice" */
 // Greetings and thanks don't need a search (or an AI call).
 const SMALL_TALK =
   /^\s*(hi|hello|hey|hiya|yo|good\s+(morning|afternoon|evening)|thanks|thank\s+you|ok|okay)\b[\s!.?]*$/i;
+const FIELDS = 'id, index_no, title, doc_type, fields, ocr_text';
+const HISTORY_TURNS = 4;
+const citedNos = (text) => [...new Set(text.match(/DOC-\d{4}-\d{5}/g) ?? [])];
 
+/** "What's the total on the Acme invoice?" → "total or acme or invoice" */
 function keywordQuery(q) {
   const words = q
     .toLowerCase()
@@ -28,8 +36,12 @@ function keywordQuery(q) {
     .filter((w) => w.length > 2 && !STOPWORDS.has(w));
   return [...new Set(words)].slice(0, 8).join(' or ');
 }
+
 serve(async (req, body) => {
   const question = requireString(body.question, 'question', 1000);
+  const conversationId = body.conversation_id
+    ? requireUuid(body.conversation_id, 'conversation_id')
+    : null;
   const ctx = await getContext(req);
   if (SMALL_TALK.test(question)) {
     return json({
@@ -38,6 +50,40 @@ serve(async (req, body) => {
       sources: [],
     });
   }
+
+  // Documents by column, limited by RLS to what the caller can view, never trashed ones.
+  const fetchDocs = async (column, values) => {
+    if (!values.length) return [];
+    const { data, error } = await ctx.userClient
+      .from('documents')
+      .select(FIELDS)
+      .in(column, values)
+      .is('deleted_at', null);
+    if (error) throw new Error(error.message);
+    return data ?? [];
+  };
+
+  // Recent turns of this conversation (RLS: only the caller's own).
+  let history = [];
+  if (conversationId) {
+    const { data, error } = await ctx.userClient
+      .from('chat_messages')
+      .select('question, answer')
+      .eq('conversation_id', conversationId)
+      .order('id', { ascending: false })
+      .limit(HISTORY_TURNS);
+    if (error) throw new Error(error.message);
+    history = (data ?? []).reverse();
+  }
+  const pastDocs = await fetchDocs('index_no', [...new Set(history.flatMap((h) => citedNos(h.answer)))]);
+  const pastByNo = new Map(pastDocs.map((d) => [d.index_no, d]));
+  // Drop turns that quote a document the user can no longer open.
+  history = history.filter((h) => citedNos(h.answer).every((n) => pastByNo.has(n)));
+  // Documents cited most recently stay in view, so "when is it due?" still works.
+  const carried = [...new Set([...history].reverse().flatMap((h) => citedNos(h.answer)))]
+    .slice(0, 3)
+    .map((n) => pastByNo.get(n));
+
   // search_documents is SECURITY INVOKER: results are limited to what the caller can view.
   const search = async (q) => {
     const { data, error } = await ctx.userClient.rpc('search_documents', { p_query: q, p_limit: 8 });
@@ -53,8 +99,14 @@ serve(async (req, body) => {
       hits = [...hits, ...more.filter((h) => !seen.has(h.id))];
     }
   }
-  const top = hits.slice(0, 5);
-  if (top.length === 0) {
+  const topIds = hits.slice(0, 5).map((h) => h.id);
+  const found = await fetchDocs('id', topIds);
+  const byId = new Map(found.map((d) => [d.id, d]));
+  const fresh = topIds.map((id) => byId.get(id)).filter(Boolean);
+  const carriedIds = new Set(carried.map((d) => d.id));
+  const docs = [...carried, ...fresh.filter((d) => !carriedIds.has(d.id))].slice(0, 6);
+
+  if (docs.length === 0) {
     // Tell "you have no documents" apart from "nothing matched": they need different fixes.
     const { count } = await ctx.userClient
       .from('documents')
@@ -67,16 +119,8 @@ serve(async (req, body) => {
       sources: [],
     });
   }
-  const { data: docs } = await ctx.userClient
-    .from('documents')
-    .select('id, index_no, title, doc_type, fields, ocr_text')
-    .in(
-      'id',
-      top.map((d) => d.id),
-    );
-  const byId = new Map((docs ?? []).map((d) => [d.id, d]));
-  const ordered = top.map((t) => byId.get(t.id)).filter(Boolean);
-  const context = ordered
+
+  const context = docs
     .map(
       (d) =>
         `<document index_no="${d.index_no}" title="${(d.title ?? 'Untitled').replace(/"/g, "'")}" type="${d.doc_type ?? 'unknown'}">\n` +
@@ -84,12 +128,32 @@ serve(async (req, body) => {
         `<text>\n${(d.ocr_text ?? '').slice(0, 3000)}\n</text>\n</document>`,
     )
     .join('\n\n');
-  const answer = await generate({
-    system: SYSTEM,
-    parts: [{ text: `${context}\n\nQuestion: ${question}` }],
-  });
+  const conversation = history.length
+    ? `<conversation>\n${history.map((h) => `User: ${h.question}\nAssistant: ${h.answer}`).join('\n')}\n</conversation>\n\n`
+    : '';
+  const answer = (
+    await generate({
+      system: SYSTEM,
+      parts: [{ text: `${context}\n\n${conversation}New question: ${question}` }],
+    })
+  ).trim();
+
+  // Guard: an answer citing a document the model wasn't given can't be trusted.
+  const cited = citedNos(answer);
+  const given = new Map(docs.map((d) => [d.index_no, d]));
+  if (cited.some((n) => !given.has(n))) {
+    return json({
+      answer:
+        "I couldn't verify an answer against your documents. Try asking again with the vendor name or index number.",
+      sources: [],
+    });
+  }
+  // Show only the documents the answer actually cites.
   return json({
-    answer: answer.trim(),
-    sources: ordered.map((d) => ({ id: d.id, index_no: d.index_no, title: d.title })),
+    answer,
+    sources: cited.map((n) => {
+      const d = given.get(n);
+      return { id: d.id, index_no: d.index_no, title: d.title };
+    }),
   });
 });
