@@ -81,7 +81,6 @@ export function AppLayout() {
         <NavLink to="/" className="px-2">
           <Brand />
         </NavLink>
-        <p className="mt-1 truncate px-2 text-sm text-steel">{companyName}</p>
         <nav className="mt-8 space-y-0.5" aria-label="Main">
           {main.map((i) => link(i))}
         </nav>
