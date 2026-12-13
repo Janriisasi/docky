@@ -143,6 +143,21 @@ export async function deleteChat(id) {
   });
 }
 
+export async function renameChat(id, title) {
+  const name = title.trim().slice(0, 80);
+  const old = state.chats.find((c) => c.id === id)?.title;
+  if (!name || old === undefined || name === old) return;
+  const apply = (next) =>
+    set({ chats: state.chats.map((c) => (c.id === id ? { ...c, title: next } : c)) });
+  apply(name);
+  set({ notice: '' });
+  const { error } = await supabase.from('chat_conversations').update({ title: name }).eq('id', id);
+  if (error) {
+    apply(old);
+    set({ notice: "Couldn't rename that chat. Try again." });
+  }
+}
+
 const subscribe = (notify) => {
   listeners.add(notify);
   return () => listeners.delete(notify);

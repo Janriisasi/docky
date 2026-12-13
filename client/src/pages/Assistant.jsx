@@ -1,15 +1,19 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { ask, deleteChat, newChat, openChat, retryLoad, useChat } from '@/lib/chatStore';
+import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { ask, deleteChat, newChat, openChat, renameChat, retryLoad, useChat } from '@/lib/chatStore';
 import { fmtRelative } from '@/lib/format';
 import { Icon } from '@/components/Icon';
-import { Button, PageHeader, Spinner, Textarea, cx } from '@/components/ui';
+import { Button, Input, PageHeader, Spinner, Textarea, cx } from '@/components/ui';
 const STARTERS = [
   'What is the total on the Visayan Office Supply invoice?',
   'Which invoices are due in December?',
   'What is the per diem for travel to Manila?',
   'How much rent do we pay for the office?',
 ];
+const INPUT_HEIGHT = 48; // same as Button size="lg" (h-12)
+const INPUT_MAX_HEIGHT = 160; // then the text scrolls
 /** Turns “[DOC-2026-00042]” in an answer into links. Everything else stays plain text. */
 function Answer({ text, sources }) {
   const byNo = new Map(sources.map((s) => [s.index_no, s]));
@@ -34,39 +38,134 @@ function Answer({ text, sources }) {
     </p>
   );
 }
+const MENU_ITEM = 'flex w-full items-center gap-2 px-3 py-2 text-left text-[14px] hover:bg-rule/40 disabled:opacity-40';
+function ChatRow({ chat, active, pending, onPick }) {
+  const [menu, setMenu] = useState(null); // screen position while open
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState('');
+  const cancelled = useRef(false);
+  const dots = useRef(null);
+  const panel = useRef(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onDown = (e) => {
+      if (!panel.current?.contains(e.target) && !dots.current?.contains(e.target)) close();
+    };
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      close();
+      dots.current?.focus();
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', close, true);
+    };
+  }, [menu]);
+
+  const toggleMenu = () => {
+    if (menu) return setMenu(null);
+    const r = dots.current.getBoundingClientRect();
+    const openUp = window.innerHeight - r.bottom < 100;
+    setMenu({
+      left: Math.max(8, r.right - 144),
+      ...(openUp ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }),
+    });
+  };
+
+  const startRename = () => {
+    setMenu(null);
+    setName(chat.title);
+    cancelled.current = false;
+    setEditing(true);
+  };
+
+  const remove = () => {
+    setMenu(null);
+    if (window.confirm('Delete this chat? This can’t be undone.')) deleteChat(chat.id);
+  };
+
+  if (editing) {
+    return (
+      <li>
+        <Input
+          autoFocus
+          value={name}
+          maxLength={80}
+          aria-label="Chat name"
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={() => {
+            setEditing(false);
+            if (!cancelled.current) renameChat(chat.id, name);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter' && e.key !== 'Escape') return;
+            e.preventDefault();
+            cancelled.current = e.key === 'Escape';
+            e.currentTarget.blur();
+          }}
+        />
+      </li>
+    );
+  }
+
+  return (
+    <li className={cx('flex items-center gap-1 rounded border pr-1', active ? 'border-rule bg-card' : 'border-transparent')}>
+      <button
+        type="button"
+        aria-current={active ? 'true' : undefined}
+        onClick={() => {
+          openChat(chat.id);
+          onPick();
+        }}
+        className="min-w-0 flex-1 px-2.5 py-2 text-left hover:text-cabinet"
+      >
+        <span className="block truncate text-[14px] font-semibold">{chat.title}</span>
+        <span className="block text-[12px] text-steel">{pending ? 'Answering…' : fmtRelative(chat.updated_at)}</span>
+      </button>
+      <button
+        ref={dots}
+        type="button"
+        onClick={toggleMenu}
+        aria-expanded={!!menu}
+        aria-label={`Options for chat: ${chat.title}`}
+        className="shrink-0 rounded p-1.5 text-steel hover:bg-rule/40 hover:text-ink"
+      >
+        <MoreHorizontal size={18} aria-hidden />
+      </button>
+      {menu &&
+        createPortal(
+          <div
+            ref={panel}
+            style={menu}
+            className="fixed z-50 w-36 overflow-hidden rounded border border-rule bg-card py-1 text-ink shadow-lg"
+          >
+            <button type="button" autoFocus disabled={!chat.saved} onClick={startRename} className={MENU_ITEM}>
+              <Pencil size={15} aria-hidden /> Rename
+            </button>
+            <button type="button" disabled={pending} onClick={remove} className={cx(MENU_ITEM, 'text-bad')}>
+              <Trash2 size={15} aria-hidden /> Delete
+            </button>
+          </div>,
+          document.body,
+        )}
+    </li>
+  );
+}
 function History({ chats, activeId, pendingId, onPick }) {
   if (!chats.length) return <p className="text-[14px] text-steel">Your past chats will show up here.</p>;
   return (
     <ul className="max-h-[60dvh] space-y-1 overflow-y-auto">
       {chats.map((c) => (
-        <li
-          key={c.id}
-          className={cx('flex items-center gap-1 rounded border', c.id === activeId ? 'border-rule bg-card' : 'border-transparent')}
-        >
-          <button
-            type="button"
-            aria-current={c.id === activeId ? 'true' : undefined}
-            onClick={() => {
-              openChat(c.id);
-              onPick();
-            }}
-            className="min-w-0 flex-1 px-2.5 py-2 text-left hover:text-cabinet"
-          >
-            <span className="block truncate text-[14px] font-semibold">{c.title}</span>
-            <span className="block text-[12px] text-steel">
-              {c.id === pendingId ? 'Answering…' : fmtRelative(c.updated_at)}
-            </span>
-          </button>
-          <button
-            type="button"
-            disabled={c.id === pendingId}
-            aria-label={`Delete chat: ${c.title}`}
-            onClick={() => window.confirm('Delete this chat? This can’t be undone.') && deleteChat(c.id)}
-            className="px-2 py-2 text-[12px] text-steel hover:text-bad disabled:opacity-40"
-          >
-            Delete
-          </button>
-        </li>
+        <ChatRow key={c.id} chat={c} active={c.id === activeId} pending={c.id === pendingId} onPick={onPick} />
       ))}
     </ul>
   );
@@ -79,6 +178,17 @@ export default function Assistant() {
   const [q, setQ] = useState('');
   const [showList, setShowList] = useState(false);
   const end = useRef(null);
+  const input = useRef(null);
+
+  // Grow the input only when the text needs more lines, and shrink it back after sending.
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.style.height = `${INPUT_HEIGHT}px`;
+    const needed = el.scrollHeight + 2; // + border
+    el.style.height = `${Math.min(Math.max(needed, INPUT_HEIGHT), INPUT_MAX_HEIGHT)}px`;
+    el.style.overflowY = needed > INPUT_MAX_HEIGHT ? 'auto' : 'hidden';
+  }, [q]);
 
   useEffect(() => {
     retryLoad();
@@ -214,12 +324,13 @@ export default function Assistant() {
             className="sticky bottom-20 mt-6 flex items-end gap-2 border-t border-rule bg-desk/95 py-3 backdrop-blur lg:bottom-0"
           >
             <Textarea
-              rows={2}
+              ref={input}
+              rows={1}
               value={q}
               maxLength={1000}
               onChange={(e) => setQ(e.target.value)}
               aria-label="Your question"
-              className="flex-1"
+              className="min-h-12 flex-1 resize-none !py-[11px] !leading-6"
               placeholder="Ask a question about your documents"
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
@@ -228,7 +339,7 @@ export default function Assistant() {
                 }
               }}
             />
-            <Button type="submit" variant="primary" size="lg" disabled={!q.trim() || blocked} aria-label="Send question">
+            <Button type="submit" variant="primary" size="lg" className="shrink-0" disabled={!q.trim() || blocked} aria-label="Send question">
               <Icon name="send" />
             </Button>
           </form>
