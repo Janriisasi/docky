@@ -61,11 +61,23 @@ export default function Signup() {
           : 'You\u2019ll need an invitation from your company admin to see documents.'
       }
     >
-      <form onSubmit={onSubmit} className="space-y-4" noValidate>
+      <form onSubmit={onSubmit} className="space-y-3" noValidate>
         <FormError message={error} />
-        <Field label="Full name" htmlFor="full_name" error={errors.full_name?.message}>
-          <Input id="full_name" autoComplete="name" {...register('full_name')} />
-        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Full name" htmlFor="full_name" error={errors.full_name?.message}>
+            <Input id="full_name" autoComplete="name" {...register('full_name')} />
+          </Field>
+          <Field label="Mobile number" htmlFor="mobile" error={errors.mobile_number?.message}>
+            <Input
+              id="mobile"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              placeholder="+63 917 123 4567"
+              {...register('mobile_number')}
+            />
+          </Field>
+        </div>
         <Field label="Email" htmlFor="email" error={errors.email?.message}>
           <Input
             id="email"
@@ -73,16 +85,6 @@ export default function Signup() {
             autoComplete="email"
             readOnly={!!params.get('email')}
             {...register('email')}
-          />
-        </Field>
-        <Field label="Mobile number" htmlFor="mobile" error={errors.mobile_number?.message}>
-          <Input
-            id="mobile"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            placeholder="+63 917 123 4567"
-            {...register('mobile_number')}
           />
         </Field>
         <Field
@@ -97,7 +99,7 @@ export default function Signup() {
           Create account
         </Button>
       </form>
-      <p className="mt-6 text-[15px] text-steel">
+      <p className="mt-4 text-center text-[15px] text-steel">
         Already have an account?{' '}
         <Link
           to={`/login${invite ? `?next=${encodeURIComponent(`/invite/${invite}`)}` : ''}`}

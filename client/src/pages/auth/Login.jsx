@@ -52,7 +52,7 @@ export default function Login() {
           Log in
         </Button>
       </form>
-      <p className="mt-6 text-[15px] text-steel">
+      <p className="mt-6 text-center text-[15px] text-steel">
         New here?{' '}
         <Link
           to={`/signup${next !== '/' ? `?next=${encodeURIComponent(next)}` : ''}`}
