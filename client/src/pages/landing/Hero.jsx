@@ -84,11 +84,11 @@ export function Hero({ onNav, signedIn }) {
                 Open DocKy
               </ButtonLink>
             ) : (
-              <ButtonLink to="/login" variant="primary" size="lg" icon="lock">
+              <ButtonLink to="/login" variant="primary" size="lg">
                 Log in
               </ButtonLink>
             )}
-            <Button size="lg" icon="chevronDown" onClick={() => onNav('how')}>
+            <Button size="lg" onClick={() => onNav('how')}>
               See how it works
             </Button>
           </div>

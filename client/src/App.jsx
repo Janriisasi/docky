@@ -7,7 +7,7 @@ import Login from './pages/auth/Login';
 import Signup from './pages/auth/Signup';
 import VerifyEmail from './pages/auth/VerifyEmail';
 import Invite from './pages/auth/Invite';
-import NoCompany from './pages/auth/NoCompany';
+import Onboarding from './pages/auth/Onboarding';
 import Dashboard from './pages/Dashboard';
 import Documents from './pages/Documents';
 import NewDocument from './pages/NewDocument';
@@ -50,13 +50,14 @@ export default function App() {
       <Route path="/verify-email" element={<VerifyEmail />} />
       <Route path="/invite/:token" element={<Invite />} />
       <Route
-        path="/no-company"
+        path="/onboarding"
         element={
           <RequireAuth>
-            <NoCompany />
+            <Onboarding />
           </RequireAuth>
         }
       />
+      <Route path="/no-company" element={<Navigate to="/onboarding" replace />} />
 
       <Route
         element={

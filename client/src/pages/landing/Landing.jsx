@@ -94,7 +94,7 @@ export default function Landing() {
                 to={session ? '/' : '/login'}
                 variant="primary"
                 size="lg"
-                icon={session ? 'home' : 'lock'}
+                icon={session ? 'home' : undefined}
               >
                 {session ? 'Open DocKy' : 'Log in'}
               </ButtonLink>

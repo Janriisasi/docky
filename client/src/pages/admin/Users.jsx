@@ -76,6 +76,32 @@ export default function Users() {
     },
     onError: (e) => toast.error(e.message),
   });
+  // People who found the company by name and asked to join.
+  const requests = useQuery({
+    queryKey: ['join-requests'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('list_join_requests');
+      if (error) throw rpcError(error);
+      return data ?? [];
+    },
+  });
+  const [roleFor, setRoleFor] = useState({});
+  const decide = useMutation({
+    mutationFn: async ({ id, approve }) => {
+      const { error } = approve
+        ? await supabase.rpc('approve_join_request', { p_request_id: id, p_role: roleFor[id] ?? 'employee' })
+        : await supabase.rpc('decline_join_request', { p_request_id: id });
+      if (error) throw rpcError(error);
+      return approve;
+    },
+    onSuccess: (approved) => {
+      toast.success(approved ? 'Approved. They can sign in to your company now.' : 'Request declined');
+      qc.invalidateQueries({ queryKey: ['join-requests'] });
+      qc.invalidateQueries({ queryKey: ['members'] });
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
   const copy = async (url) => {
     try {
       await navigator.clipboard.writeText(url);
@@ -129,6 +155,64 @@ export default function Users() {
           </div>
         )}
       </section>
+
+      {requests.data?.length > 0 && (
+        <section className="mb-8" aria-labelledby="reqs">
+          <h2 id="reqs" className="mb-3 flex items-center gap-2 text-lg font-extrabold">
+            Asking to join
+            <span className="rounded-full bg-margin px-2 text-[13px] font-bold text-card">
+              {requests.data.length}
+            </span>
+          </h2>
+          <ul className="divide-y divide-rule/60 rounded border border-rule border-l-[3px] border-l-margin bg-card">
+            {requests.data.map((r) => (
+              <li key={r.id} className="space-y-3 p-3.5">
+                <div className="flex items-center gap-3">
+                  <Avatar name={r.full_name || r.email} size={36} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-bold">{r.full_name || r.email}</p>
+                    <p className="truncate text-[14px] text-steel">
+                      {r.email}
+                      {r.mobile_number ? `  ${r.mobile_number}` : ''}, asked {fmtDate(r.created_at)}
+                    </p>
+                  </div>
+                </div>
+                {r.message && <p className="rounded bg-desk px-3 py-2 text-[15px]">“{r.message}”</p>}
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="w-36">
+                    <Select
+                      aria-label={`Role for ${r.full_name || r.email}`}
+                      value={roleFor[r.id] ?? 'employee'}
+                      onChange={(e) => setRoleFor({ ...roleFor, [r.id]: e.target.value })}
+                    >
+                      <option value="employee">Employee</option>
+                      <option value="reviewer">Reviewer</option>
+                    </Select>
+                  </div>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    icon="check"
+                    loading={decide.isPending && decide.variables?.id === r.id && decide.variables?.approve}
+                    onClick={() => decide.mutate({ id: r.id, approve: true })}
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    icon="x"
+                    disabled={decide.isPending}
+                    onClick={() => decide.mutate({ id: r.id, approve: false })}
+                  >
+                    Decline
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {pending.length > 0 && (
         <section className="mb-8" aria-labelledby="pend">
