@@ -49,9 +49,9 @@ export default function NewDocument() {
       });
       qc.invalidateQueries({ queryKey: ['documents'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
-      if (res.aiError) toast.warning('Saved, but AI reading failed. You can retry from the document page.');
+      if (res.aiError) toast.warning(`Saved, but AI reading failed: ${res.aiError}`, { duration: 15000 });
       else toast.success('Document filed');
-      navigate(`/documents/${res.documentId}`, { replace: true });
+      navigate(`/documents/${res.documentId}`, { replace: true, state: { aiError: res.aiError ?? null } });
     } catch (e) {
       setBusy(false);
       setPreview(null);

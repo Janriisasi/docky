@@ -94,24 +94,43 @@ serve(async (req, body) => {
   });
   if (permErr) throw new HttpError(500, permErr.message);
   if (!canEdit) throw new HttpError(403, 'You cannot process this document');
-  const { data: version } = await ctx.userClient
+  const { data: version, error: verErr } = await ctx.userClient
     .from('document_versions')
     .select('id, storage_path, mime_type, version_no')
     .eq('id', versionId)
     .eq('document_id', documentId)
     .single();
-  if (!version) throw new HttpError(404, 'Version not found');
-  const { data: doc } = await ctx.adminClient
+  if (!version) throw new HttpError(404, `Version not found${verErr ? `: ${verErr.message}` : ''}`);
+
+  // Every failure below carries its real reason back to the app (and the logs). Nothing is swallowed.
+  const { data: doc, error: docErr } = await ctx.adminClient
     .from('documents')
     .select('id, company_id, title, current_version_id')
     .eq('id', documentId)
     .single();
-  if (!doc) throw new HttpError(404, 'Document not found');
+  if (!doc) {
+    console.error('process-document: service-role read failed', docErr);
+    throw new HttpError(500, `The server could not load this document: ${docErr?.message ?? 'not found'}`);
+  }
+
+  // Records a failure on the document so the page shows the reason (and a Retry button).
+  const markFailed = async (message) => {
+    const { error } = await ctx.adminClient
+      .from('documents')
+      .update({ processing_status: 'failed', processing_error: message.slice(0, 500) })
+      .eq('id', documentId);
+    if (error) console.error('process-document: could not record failure', error);
+  };
+
   // 2. Mark as processing.
-  await ctx.adminClient
+  const { error: startErr } = await ctx.adminClient
     .from('documents')
     .update({ processing_status: 'processing', processing_error: null })
     .eq('id', documentId);
+  if (startErr) {
+    console.error('process-document: service-role write failed', startErr);
+    throw new HttpError(500, `The server could not update this document: ${startErr.message}`);
+  }
   try {
     // 3. Download and send to Gemini as inline data.
     const { data: file, error: dlErr } = await ctx.adminClient.storage
@@ -168,10 +187,8 @@ serve(async (req, body) => {
     return json({ ok: true, result: { ...r, title: update.title ?? doc.title } });
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Processing failed';
-    await ctx.adminClient
-      .from('documents')
-      .update({ processing_status: 'failed', processing_error: message.slice(0, 500) })
-      .eq('id', documentId);
+    console.error('process-document failed:', message);
+    await markFailed(message);
     throw new HttpError(502, message);
   }
 });

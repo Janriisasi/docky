@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { useLocation } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
@@ -94,6 +95,8 @@ export function DetailsTab({ doc, canEdit, canManage }) {
     },
     onError: (e) => toast.error(e.message),
   });
+  // The upload screen hands over the AI error it saw, so the reason is still here after navigation.
+  const uploadError = useLocation().state?.aiError ?? null;
   const retry = useMutation({
     mutationFn: () =>
       callFunction('process-document', { document_id: doc.id, version_id: doc.current_version_id }),
@@ -102,7 +105,7 @@ export function DetailsTab({ doc, canEdit, canManage }) {
       qc.invalidateQueries({ queryKey: ['document', doc.id] });
       qc.invalidateQueries({ queryKey: ['activity', doc.id] });
     },
-    onError: (e) => toast.error(e.message),
+    onError: (e) => toast.error(`AI reading failed: ${e.message}`, { duration: 15000 }),
   });
   const addTag = (raw) => {
     const t = raw.trim().toLowerCase().slice(0, 40);
@@ -130,8 +133,10 @@ export function DetailsTab({ doc, canEdit, canManage }) {
           <p className="font-bold">
             {doc.processing_status === 'failed' ? 'AI reading failed' : 'AI hasn’t read this version yet'}
           </p>
-          {doc.processing_error && (
-            <p className="mt-1 break-words text-[15px] text-steel">{doc.processing_error}</p>
+          {(retry.error?.message || doc.processing_error || uploadError) && (
+            <p className="mt-1 break-words text-[15px] text-steel">
+              {retry.error?.message || doc.processing_error || uploadError}
+            </p>
           )}
           <Button
             className="mt-3"

@@ -51,7 +51,7 @@ export function VersionsTab({ doc, me, canEdit, onPreview, previewId }) {
         onProgress: setPct,
       });
       res.aiError
-        ? toast.warning('New version saved. AI reading failed, so retry it from Details.')
+        ? toast.warning(`New version saved, but AI reading failed: ${res.aiError}`, { duration: 15000 })
         : toast.success('New version added');
     } catch (e) {
       toast.error(e.message);
