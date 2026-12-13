@@ -1,8 +1,7 @@
-// send-invite: admin creates an invitation and DocKy emails the link via Brevo.
+// send-invite: admin creates an invitation and DocKy emails the link (provider set in _shared/mail.js).
 import { serve, json, HttpError, requireString } from '../_shared/http.js';
 import { getContext, getProfile } from '../_shared/supabase.js';
-const BREVO_API_KEY = Deno.env.get('BREVO_API_KEY');
-const SENDER = Deno.env.get('BREVO_SENDER_EMAIL');
+import { mailConfigured, sendMail } from '../_shared/mail.js';
 const APP_URL = (Deno.env.get('APP_URL') ?? '').replace(/\/$/, '');
 const escapeHtml = (s) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -39,20 +38,16 @@ serve(async (req, body) => {
     .eq('id', me.company_id)
     .single();
   const inviteUrl = `${APP_URL}/invite/${invite.token}`;
-  // Email is best-effort: the admin still gets a copyable link if Brevo isn't configured.
+  // Email is best-effort: the admin always gets a copyable link, even if mail is down or unset.
   let emailSent = false;
   let warning;
-  if (BREVO_API_KEY && SENDER) {
+  if (mailConfigured()) {
     const companyName = escapeHtml(company?.name ?? 'your team');
     const inviter = escapeHtml(me.full_name || me.email);
-    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: { 'api-key': BREVO_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({
-        sender: { email: SENDER, name: 'DocKy' },
-        to: [{ email }],
-        subject: `${company?.name ?? 'Your team'} invited you to DocKy`,
-        htmlContent: `
+    const result = await sendMail({
+      to: email,
+      subject: `${company?.name ?? 'Your team'} invited you to DocKy`,
+      html: `
 <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#1B2A3A">
   <div style="border:1px solid #C9D8E4;border-top:4px solid #D63B3F;padding:28px">
     <p style="font-size:18px;margin:0 0 12px"><b>${inviter}</b> invited you to join <b>${companyName}</b> on DocKy as ${role === 'reviewer' ? 'a reviewer' : 'an employee'}.</p>
@@ -61,11 +56,10 @@ serve(async (req, body) => {
     <p style="margin:24px 0 0;font-size:13px;color:#526170">This link expires in 7 days. If you weren't expecting it, you can ignore this email.</p>
   </div>
 </div>`,
-      }),
     });
-    emailSent = res.ok;
-    if (!res.ok)
-      warning = `Invitation created, but the email failed to send (${res.status}). Share the link manually.`;
+    emailSent = result.ok;
+    if (!result.ok)
+      warning = `Invitation created, but the email failed: ${result.error}. Share the link manually.`;
   } else {
     warning = 'Invitation created. Email sending is not configured, so share the link manually.';
   }
