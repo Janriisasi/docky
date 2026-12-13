@@ -16,6 +16,10 @@ const STOPWORDS = new Set(
   ).split(' '),
 );
 /** "What's the total on the Acme invoice?" → "total or acme or invoice" */
+// Greetings and thanks don't need a search (or an AI call).
+const SMALL_TALK =
+  /^\s*(hi|hello|hey|hiya|yo|good\s+(morning|afternoon|evening)|thanks|thank\s+you|ok|okay)\b[\s!.?]*$/i;
+
 function keywordQuery(q) {
   const words = q
     .toLowerCase()
@@ -27,6 +31,13 @@ function keywordQuery(q) {
 serve(async (req, body) => {
   const question = requireString(body.question, 'question', 1000);
   const ctx = await getContext(req);
+  if (SMALL_TALK.test(question)) {
+    return json({
+      answer:
+        'Hi! I answer questions using the documents you can open. Try “What is the total on the Visayan Office Supply invoice?” or “How much rent do we pay for the office?”',
+      sources: [],
+    });
+  }
   // search_documents is SECURITY INVOKER: results are limited to what the caller can view.
   const search = async (q) => {
     const { data, error } = await ctx.userClient.rpc('search_documents', { p_query: q, p_limit: 8 });
@@ -44,9 +55,15 @@ serve(async (req, body) => {
   }
   const top = hits.slice(0, 5);
   if (top.length === 0) {
+    // Tell "you have no documents" apart from "nothing matched": they need different fixes.
+    const { count } = await ctx.userClient
+      .from('documents')
+      .select('id', { count: 'exact', head: true })
+      .is('deleted_at', null);
     return json({
-      answer:
-        "I couldn't find any documents you have access to that relate to this question. Try different keywords, or check that the document has finished processing.",
+      answer: count
+        ? "I couldn't find a document that matches this question. Try a word that appears on the page, such as a vendor name, an item or an index number."
+        : "You don't have any documents yet, and none have been shared with you. Add one with “Add document”, wait for the AI to finish reading it, then ask again.",
       sources: [],
     });
   }
