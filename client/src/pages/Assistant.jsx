@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { AlertCircle, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { ask, deleteChat, newChat, openChat, renameChat, retryLoad, useChat } from '@/lib/chatStore';
 import { fmtRelative } from '@/lib/format';
 import { Icon } from '@/components/Icon';
@@ -39,9 +39,60 @@ function Answer({ text, sources }) {
   );
 }
 const MENU_ITEM = 'flex w-full items-center gap-2 px-3 py-2 text-left text-[14px] hover:bg-rule/40 disabled:opacity-40';
+function ConfirmDelete({ title, onCancel, onConfirm }) {
+  const ref = useRef(null);
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    if (!ref.current.open) ref.current.showModal();
+  }, []);
+
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="delete-chat-title"
+      onCancel={(e) => {
+        e.preventDefault(); // Esc
+        if (!deleting) onCancel();
+      }}
+      onClick={(e) => e.target === ref.current && !deleting && onCancel()}
+      className="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-2xl border border-rule bg-card p-0 text-center text-ink shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm"
+    >
+      <div className="p-6 sm:p-8">
+        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-bad/15 text-bad">
+          <AlertCircle size={32} aria-hidden />
+        </div>
+        <h2 id="delete-chat-title" className="mt-5 text-xl font-extrabold">
+          Delete chat?
+        </h2>
+        <p className="mt-2 break-words text-steel">
+          Are you sure you want to delete “{title}”? This action cannot be undone.
+        </p>
+        <div className="mt-6 grid grid-cols-2 gap-3">
+          <Button size="lg" className="!rounded-lg" disabled={deleting} onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            size="lg"
+            className="!rounded-lg !border-bad !bg-bad !text-card hover:!bg-bad/90"
+            loading={deleting}
+            onClick={() => {
+              setDeleting(true);
+              onConfirm();
+            }}
+          >
+            <Trash2 size={18} aria-hidden /> Delete
+          </Button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
 function ChatRow({ chat, active, pending, onPick }) {
   const [menu, setMenu] = useState(null); // screen position while open
   const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [name, setName] = useState('');
   const cancelled = useRef(false);
   const dots = useRef(null);
@@ -87,9 +138,14 @@ function ChatRow({ chat, active, pending, onPick }) {
     setEditing(true);
   };
 
-  const remove = () => {
+  const askDelete = () => {
     setMenu(null);
-    if (window.confirm('Delete this chat? This can’t be undone.')) deleteChat(chat.id);
+    setConfirming(true);
+  };
+
+  const closeConfirm = () => {
+    setConfirming(false);
+    dots.current?.focus();
   };
 
   if (editing) {
@@ -151,12 +207,22 @@ function ChatRow({ chat, active, pending, onPick }) {
             <button type="button" autoFocus disabled={!chat.saved} onClick={startRename} className={MENU_ITEM}>
               <Pencil size={15} aria-hidden /> Rename
             </button>
-            <button type="button" disabled={pending} onClick={remove} className={cx(MENU_ITEM, 'text-bad')}>
+            <button type="button" disabled={pending} onClick={askDelete} className={cx(MENU_ITEM, 'text-bad')}>
               <Trash2 size={15} aria-hidden /> Delete
             </button>
           </div>,
           document.body,
         )}
+      {confirming && (
+        <ConfirmDelete
+          title={chat.title}
+          onCancel={closeConfirm}
+          onConfirm={async () => {
+            await deleteChat(chat.id);
+            closeConfirm();
+          }}
+        />
+      )}
     </li>
   );
 }
