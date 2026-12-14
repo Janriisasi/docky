@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useMe } from '@/hooks/useAuth';
 import { supabase } from '@/lib/supabase';
@@ -7,6 +7,7 @@ import { personName } from '@/lib/format';
 import { Brand } from './Brand';
 import { Icon } from './Icon';
 import { NotificationBell } from './NotificationBell';
+import PillNav from './PillNav';
 import { Avatar, cx } from './ui';
 function useReviewCount(userId, isAdmin, canReview) {
   return useQuery({
@@ -25,14 +26,34 @@ function useReviewCount(userId, isAdmin, canReview) {
     },
   });
 }
+// PillNav passes `href`, but React Router's Link expects `to`
+function RouterLink({ href, ...props }) {
+  return <Link to={href} {...props} />;
+}
 export function AppLayout() {
   const { me, companyName, isAdmin, signOut } = useMe();
   const canReview = isAdmin || me.role === 'reviewer';
   const reviewCount = useReviewCount(me.id, isAdmin, canReview).data ?? 0;
   const [menuOpen, setMenuOpen] = useState(false);
-  const navigate = useNavigate();
   const loc = useLocation();
-  const [q, setQ] = useState('');
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileRef = useRef(null);
+  // close the profile menu on an outside click or Escape
+  useEffect(() => {
+    if (!profileOpen) return undefined;
+    const onPointerDown = (e) => {
+      if (!profileRef.current?.contains(e.target)) setProfileOpen(false);
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setProfileOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [profileOpen]);
   const main = [
     { to: '/', label: 'Home', icon: 'home', end: true },
     { to: '/documents', label: 'Documents', icon: 'files', end: true },
@@ -48,10 +69,26 @@ export function AppLayout() {
       ]
     : [];
   const settings = { to: '/settings', label: 'Settings', icon: 'gear' };
-  const search = (e) => {
-    e.preventDefault();
-    navigate(q.trim() ? `/documents?q=${encodeURIComponent(q.trim())}` : '/documents');
-  };
+  // order of the links in the desktop nav
+  const order = ['/', '/documents/new', '/documents', '/review', '/assistant', '/admin/users', '/admin/audit', '/trash'];
+  const desktopItems = [...main, ...admin].sort((a, b) => order.indexOf(a.to) - order.indexOf(b.to));
+  const pillItems = desktopItems.map((i) => ({
+    href: i.to,
+    ariaLabel: i.badge ? `${i.label}, ${i.badge} pending` : undefined,
+    label: i.badge ? (
+      <>
+        {i.label}
+        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-margin text-[11px] font-bold leading-none text-card">{i.badge > 9 ? '9+' : i.badge}</span>
+      </>
+    ) : (
+      i.label
+    ),
+  }));
+  // Same matching as before: `end` items need an exact path, the rest also match sub-pages
+  const activeHref =
+    [...main, ...admin].find(
+      (i) => loc.pathname === i.to || (!i.end && loc.pathname.startsWith(`${i.to}/`)),
+    )?.to ?? '';
   const link = (item, onClick) => (
     <NavLink
       key={item.to}
@@ -70,74 +107,83 @@ export function AppLayout() {
       <Icon name={item.icon} size={19} />
       <span className="flex-1">{item.label}</span>
       {!!item.badge && (
-        <span className="rounded-full bg-margin px-1.5 text-[12px] font-bold text-card">{item.badge}</span>
+        <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-margin text-[11px] font-bold leading-none text-card">{item.badge > 9 ? '9+' : item.badge}</span>
       )}
     </NavLink>
   );
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[256px_1fr]">
-      {/* Desktop rail */}
-      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-rule px-4 py-5 lg:flex">
-        <NavLink to="/" className="px-2">
-          <Brand />
-        </NavLink>
-        <nav className="mt-8 space-y-0.5" aria-label="Main">
-          {main.map((i) => link(i))}
-        </nav>
-        {admin.length > 0 && (
-          <nav className="mt-6 space-y-0.5" aria-label="Admin">
-            <p className="px-3 pb-1 text-sm font-bold text-steel">Admin</p>
-            {admin.map((i) => link(i))}
-          </nav>
-        )}
-        <div className="mt-auto space-y-0.5">
-          {link(settings)}
-          <div className="mt-3 flex items-center gap-3 border-t border-rule px-2 pt-4">
-            <Avatar name={personName(me)} size={34} />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[15px] font-bold">{personName(me)}</p>
-              <p className="text-sm capitalize text-steel">{me.role}</p>
-            </div>
-            <button
-              onClick={signOut}
-              className="rounded p-2 text-steel hover:bg-card hover:text-ink"
-              aria-label="Log out"
-              title="Log out"
-            >
-              <Icon name="logout" size={19} />
-            </button>
-          </div>
-        </div>
-      </aside>
-
+    <div className="min-h-dvh">
       <div className="flex min-w-0 flex-col">
         {/* Top bar */}
         <header className="sticky top-0 z-30 border-b border-rule bg-desk/90 backdrop-blur supports-[backdrop-filter]:bg-desk/75">
-          <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6 lg:px-8">
-            <NavLink to="/" className="lg:hidden">
+          <div className="mx-auto flex h-[76px] max-w-6xl items-center gap-4 px-4 sm:px-6 lg:px-8">
+            <NavLink to="/" className="shrink-0">
               <Brand />
             </NavLink>
-            {loc.pathname !== '/documents' && (
-              <form onSubmit={search} className="relative hidden flex-1 sm:block lg:max-w-xl" role="search">
-                <Icon
-                  name="search"
-                  size={18}
-                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-steel"
-                />
-                <input
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
-                  type="search"
-                  placeholder="Search words, index numbers, vendors…"
-                  aria-label="Search documents"
-                  className="h-10 w-full rounded border border-rule bg-card pl-10 pr-3 placeholder:text-steel/70 focus:border-cabinet focus:outline-none focus:ring-2 focus:ring-cabinet/20"
-                />
-              </form>
-            )}
-            <div className="ml-auto flex items-center gap-1">
+            {/* Desktop navigation fills the space between the logo and the user */}
+            <div className="hidden min-w-0 flex-1 lg:block">
+              <PillNav
+                items={pillItems}
+                activeHref={activeHref}
+                linkComponent={RouterLink}
+                size="sm"
+                theme="light"
+                surface="solid"
+                itemStyle="plain"
+                indicator="pill"
+                barColor="rgb(var(--card))"
+                textColor="rgb(var(--ink))"
+                highlightColor="rgb(var(--cabinet))"
+                highlightTextColor="rgb(var(--card))"
+                // stretch the bar and its links across the full width
+                className="w-full [&>div:first-child]:flex-1 [&>div:first-child>div]:w-full [&>div:first-child_ul]:w-full [&>div:first-child_li]:flex-auto [&>div:first-child_li>*]:flex-1"
+                style={{
+                  '--pn-text': 'rgb(var(--ink))', // full-strength text when not hovering
+                  '--pn-edge': 'rgb(var(--rule))',
+                  '--pn-rim': 'transparent',
+                  '--pn-shadow': 'none',
+                  '--pn-h': '44px', // outer height of the nav
+                  '--pn-inner': '38px', // height of each pill (outer minus 3px padding per side)
+                }}
+              />
+            </div>
+            <div className="ml-auto flex shrink-0 items-center gap-1">
               <NotificationBell userId={me.id} />
+              <div ref={profileRef} className="relative -mr-2 ml-2 hidden border-l border-rule pl-2 lg:block">
+                <button
+                  type="button"
+                  onClick={() => setProfileOpen((open) => !open)}
+                  aria-expanded={profileOpen}
+                  className="flex items-center gap-3 rounded px-2 py-1 text-left hover:bg-card"
+                >
+                  <Avatar name={personName(me)} size={34} />
+                  <span className="block max-w-40">
+                    <span className="block truncate text-[15px] font-bold">{personName(me)}</span>
+                    <span className="block text-sm capitalize text-steel">{me.role}</span>
+                  </span>
+                </button>
+                {profileOpen && (
+                  <div className="absolute right-0 top-full z-50 mt-2 w-48 rounded border border-rule bg-card p-1 shadow-lg">
+                    <Link
+                      to={settings.to}
+                      onClick={() => setProfileOpen(false)}
+                      className="flex h-10 items-center gap-3 rounded px-3 text-[15px] text-ink hover:bg-desk"
+                    >
+                      <Icon name={settings.icon} size={19} /> {settings.label}
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={signOut}
+                      className="flex h-10 w-full items-center gap-3 rounded px-3 text-[15px] text-margin hover:bg-desk"
+                    >
+                      <Icon name="logout" size={19} /> Log out
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
+
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-6 sm:px-6 sm:pt-8 lg:px-8 lg:pb-12">
@@ -187,10 +233,10 @@ export function AppLayout() {
               </div>
             </div>
             <nav className="mt-2 space-y-0.5">
-              {[...main.slice(3), ...admin, settings].map((i) => link(i, () => setMenuOpen(false)))}
+              {[...main.slice(3).filter((i) => i.to !== '/trash'), ...admin, main.at(-1), settings].map((i) => link(i, () => setMenuOpen(false)))}
               <button
                 onClick={signOut}
-                className="flex h-10 w-full items-center gap-3 rounded px-3 text-[15px] text-steel hover:text-ink"
+                className="flex h-10 w-full items-center gap-3 rounded px-3 text-[15px] text-margin"
               >
                 <Icon name="logout" size={19} /> Log out
               </button>
