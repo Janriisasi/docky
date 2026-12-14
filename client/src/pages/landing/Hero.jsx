@@ -129,7 +129,7 @@ export function Hero({ onNav, signedIn }) {
           <div data-parallax="0.22" className="parallax absolute right-3 top-[20%] w-[64%]">
             <div className="tilt" style={vars({ '--d': 26, '--r': '2.5deg' })}>
               <MockCard type="Invoice" no="DOC-2026-00412" className="shadow-[0_24px_44px_-22px_rgba(10,25,40,0.5)]">
-                <p className="truncate font-bold">Visayan Office Supply invoice INV-2026-0412</p>
+                <p className="truncate font-bold">Geco Asia Pte. Ltd.</p>
                 <dl className="grid grid-cols-[6.2rem_1fr] text-[14px]">
                   {FIELDS.map(([k, v], i) => (
                     <div key={k} className="field-loop col-span-2 grid grid-cols-subgrid" style={vars({ '--i': i })}>
@@ -140,8 +140,8 @@ export function Hero({ onNav, signedIn }) {
                 </dl>
                 <div className="field-loop flex gap-1 py-[3px]" style={vars({ '--i': 5.5 })}>
                   <Tag>invoice</Tag>
-                  <Tag>toner</Tag>
-                  <Tag>office supplies</Tag>
+                  <Tag>cloud</Tag>
+                  <Tag>IT services</Tag>
                 </div>
               </MockCard>
             </div>

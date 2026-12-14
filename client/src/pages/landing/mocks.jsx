@@ -17,10 +17,10 @@ export function MockCard({ type, no, children, className, style, noClass }) {
 /** The paper invoice being photographed. Always white: paper doesn't go dark. */
 export function Paper({ className, style }) {
   const rows = [
-    ['A4 bond paper, ream x40', '9,400.00'],
-    ['Toner cartridge TN-2380 x6', '8,700.00'],
-    ['Archive boxes x25', '2,450.00'],
-    ['Ballpen, black x4 boxes', '1,240.00'],
+    ['Cloud setup and migration', '7,500.00'],
+    ['SAP consulting, 8 hrs', '5,200.00'],
+    ['Web app maintenance', '3,950.00'],
+    ['IT support, monthly', '1,800.00'],
   ];
   return (
     <div
@@ -31,9 +31,11 @@ export function Paper({ className, style }) {
       style={{ aspectRatio: '0.72', fontSize: 'clamp(8px, 1.05vw, 12px)', lineHeight: 1.45, ...style }}
       aria-hidden
     >
-      <p className="text-[1.5em] font-extrabold leading-tight">Visayan Office Supply Co.</p>
-      <p className="text-[#5b6b7a]">Ledesma St., Iloilo City</p>
-      <p className="mt-[5%] font-bold tracking-wide">SALES INVOICE</p>
+      <p className="text-[1.5em] font-extrabold leading-tight">Geco Asia Pte. Ltd.</p>
+      <p className="text-[0.85em] leading-snug text-[#5b6b7a]">
+        Rotunda, 2F U8-11&amp;15, The Grid, San Rafael, Mandurriao, Iloilo City, 5000 Iloilo
+      </p>
+      <p className="mt-[5%] font-bold tracking-wide">SERVICE INVOICE</p>
       <div className="mt-[2%] grid grid-cols-2 gap-x-3 text-[#334455]">
         <span>Invoice No.</span>
         <span className="text-right font-mono">INV-2026-0412</span>
@@ -61,7 +63,7 @@ export function Paper({ className, style }) {
   );
 }
 export const FIELDS = [
-  ['Vendor', 'Visayan Office Supply Co.'],
+  ['Vendor', 'Geco Asia Pte. Ltd.'],
   ['Document no.', 'INV-2026-0412'],
   ['Date', '3 Nov 2026'],
   ['Due', '3 Dec 2026'],

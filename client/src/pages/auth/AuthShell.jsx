@@ -6,8 +6,8 @@ const SAMPLE = [
   {
     type: 'Invoice',
     no: 'DOC-2026-00412',
-    title: 'Visayan Office Supply, INV-2026-0412',
-    line: 'Toner cartridge TN-2380 x6',
+    title: 'Geco Asia Pte. Ltd.',
+    line: 'Cloud setup and migration',
     rot: '-4deg',
     x: '0',
     y: '0',
