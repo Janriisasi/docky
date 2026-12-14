@@ -116,6 +116,12 @@ export function describeAction(action, details = {}) {
       return `invited ${d.email} as ${d.role}`;
     case 'user.invite_revoked':
       return `revoked the invitation for ${d.email}`;
+    case 'company.admin_transferred':
+      return `handed the admin role to ${d.to} and became ${d.previous_admin_is_now === 'reviewer' ? 'a reviewer' : 'an employee'}`;
+    case 'company.created':
+      return `created the company “${d.name}”`;
+    case 'user.join_requested':
+      return `asked to join (${d.email})`;
     case 'user.joined':
       return `joined as ${d.role}`;
     case 'user.role_changed':
@@ -140,6 +146,9 @@ export const AUDIT_ACTIONS = [
   'document.restored_from_trash',
   'comment.added',
   'ai.extracted',
+  'company.created',
+  'company.admin_transferred',
+  'user.join_requested',
   'user.invited',
   'user.invite_revoked',
   'user.joined',
@@ -163,6 +172,9 @@ export const ACTION_LABELS = {
   'ai.extracted': 'AI reading',
   'user.invited': 'User invited',
   'user.invite_revoked': 'Invitation revoked',
+  'company.created': 'Company created',
+  'company.admin_transferred': 'Admin role handed over',
+  'user.join_requested': 'Join requested',
   'user.joined': 'User joined',
   'user.role_changed': 'Role changed',
 };

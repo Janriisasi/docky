@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -10,13 +11,24 @@ import { useMe } from '@/hooks/useAuth';
 import { useMembers } from '@/hooks/useMembers';
 import { fmtDate, personName } from '@/lib/format';
 import { Icon } from '@/components/Icon';
-import { Avatar, Button, ErrorState, Field, Input, PageHeader, Select, Skeleton } from '@/components/ui';
+import {
+  Avatar,
+  Button,
+  ErrorState,
+  Field,
+  Input,
+  Modal,
+  PageHeader,
+  Select,
+  Skeleton,
+} from '@/components/ui';
 const schema = z.object({
   email: z.string().trim().email('Enter a valid email address'),
   role: z.enum(['employee', 'reviewer']),
 });
 export default function Users() {
-  const { me } = useMe();
+  const { me, refreshProfile } = useMe();
+  const navigate = useNavigate();
   const qc = useQueryClient();
   const members = useMembers();
   const [last, setLast] = useState(null);
@@ -102,6 +114,35 @@ export default function Users() {
     onError: (e) => toast.error(e.message),
   });
 
+  // ---- hand the admin role to someone else (one atomic step in the database)
+  const [handover, setHandover] = useState(false);
+  const [heir, setHeir] = useState('');
+  const [myNewRole, setMyNewRole] = useState('employee');
+  const [understood, setUnderstood] = useState(false);
+  const heirPerson = members.data?.find((m) => m.id === heir);
+  const closeHandover = () => {
+    setHandover(false);
+    setHeir('');
+    setMyNewRole('employee');
+    setUnderstood(false);
+  };
+  const transfer = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.rpc('transfer_admin', { p_user_id: heir, p_my_new_role: myNewRole });
+      if (error) throw rpcError(error);
+    },
+    onSuccess: async () => {
+      toast.success(
+        `${personName(heirPerson)} is now the admin. You are now ${myNewRole === 'reviewer' ? 'a reviewer' : 'an employee'}.`,
+      );
+      closeHandover();
+      await refreshProfile(); // this page is admin-only, so the app sends you home
+      qc.invalidateQueries();
+      navigate('/', { replace: true });
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
   const copy = async (url) => {
     try {
       await navigator.clipboard.writeText(url);
@@ -113,7 +154,15 @@ export default function Users() {
   const pending = invites.data?.filter((i) => new Date(i.expires_at) > new Date()) ?? [];
   return (
     <>
-      <PageHeader title="People" description="Invite coworkers and set what they can do." />
+      <PageHeader
+        title="People"
+        description="Invite coworkers and set what they can do."
+        actions={
+          <Button icon="stamp" onClick={() => setHandover(true)}>
+            Hand over admin role
+          </Button>
+        }
+      />
 
       <section className="card-edge mb-8 border-t-[3px] border-t-margin p-5" aria-labelledby="inv">
         <h2 id="inv" className="text-lg font-extrabold">
@@ -289,6 +338,76 @@ export default function Users() {
           </ul>
         )}
       </section>
+      <Modal
+        open={handover}
+        onClose={closeHandover}
+        title="Hand over the admin role"
+        footer={
+          <>
+            <Button onClick={closeHandover}>Cancel</Button>
+            <Button
+              variant="danger"
+              loading={transfer.isPending}
+              disabled={!heir || !understood}
+              onClick={() => transfer.mutate()}
+            >
+              Hand over
+            </Button>
+          </>
+        }
+      >
+        {(members.data?.length ?? 0) < 2 ? (
+          <p>
+            You're the only person in the company. Invite someone first, then you can hand the admin role to
+            them.
+          </p>
+        ) : (
+          <div className="space-y-4">
+            <p className="text-steel">
+              The person you choose becomes the admin of the company. You step down right away, so only they
+              can undo it.
+            </p>
+            <Field label="New admin" htmlFor="heir">
+              <Select id="heir" value={heir} onChange={(e) => setHeir(e.target.value)}>
+                <option value="">Choose a person…</option>
+                {members.data
+                  .filter((m) => m.id !== me.id)
+                  .map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {personName(m)} ({m.role})
+                    </option>
+                  ))}
+              </Select>
+            </Field>
+            <Field label="Your role afterwards" htmlFor="myrole">
+              <Select id="myrole" value={myNewRole} onChange={(e) => setMyNewRole(e.target.value)}>
+                <option value="employee">Employee</option>
+                <option value="reviewer">Reviewer</option>
+              </Select>
+            </Field>
+            <label className="flex items-start gap-3 text-[15px]">
+              <input
+                type="checkbox"
+                checked={understood}
+                onChange={(e) => setUnderstood(e.target.checked)}
+                className="mt-1 h-4 w-4 accent-[rgb(var(--cabinet))]"
+              />
+              <span>
+                I understand I will lose admin access
+                {heirPerson ? (
+                  <>
+                    {' '}
+                    and <b>{personName(heirPerson)}</b> will gain it
+                  </>
+                ) : (
+                  ''
+                )}
+                .
+              </span>
+            </label>
+          </div>
+        )}
+      </Modal>
     </>
   );
 }
