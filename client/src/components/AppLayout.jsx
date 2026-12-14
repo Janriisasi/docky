@@ -156,7 +156,7 @@ export function AppLayout() {
                   aria-expanded={profileOpen}
                   className="flex items-center gap-3 rounded px-2 py-1 text-left hover:bg-card"
                 >
-                  <Avatar name={personName(me)} size={34} />
+                  <Avatar person={me} size={34} />
                   <span className="block max-w-40">
                     <span className="block truncate text-[15px] font-bold">{personName(me)}</span>
                     <span className="block text-sm capitalize text-steel">{me.role}</span>
@@ -224,7 +224,7 @@ export function AppLayout() {
           />
           <div className="safe-bottom absolute inset-x-0 bottom-0 animate-file rounded-t-lg border-t-[3px] border-margin bg-card px-4 pb-4 pt-3">
             <div className="flex items-center gap-3 border-b border-rule px-2 pb-3">
-              <Avatar name={personName(me)} size={36} />
+              <Avatar person={me} size={36} />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-bold">{personName(me)}</p>
                 <p className="truncate text-sm text-steel">

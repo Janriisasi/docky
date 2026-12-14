@@ -1,17 +1,31 @@
-import { forwardRef, useEffect, useRef } from 'react';
-import { Link } from 'react-router-dom';
-import { Icon } from './Icon';
-import { STATUS_LABELS, initials, typeLabel } from '@/lib/format';
-export const cx = (...c) => c.filter(Boolean).join(' ');
+import { forwardRef, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { Icon } from "./Icon";
+import { STATUS_LABELS, initials, typeLabel } from "@/lib/format";
+import { avatarSeed, avatarUrl } from "@/lib/avatar";
+export const cx = (...c) => c.filter(Boolean).join(" ");
 const variants = {
-  primary: 'bg-cabinet text-card hover:bg-cabinet/90 border border-cabinet',
-  secondary: 'bg-card text-ink border border-rule hover:border-steel/60',
-  ghost: 'text-ink hover:bg-rule/40 border border-transparent',
-  danger: 'bg-card text-bad border border-bad/40 hover:bg-bad/5',
+  primary: "bg-cabinet text-card hover:bg-cabinet/90 border border-cabinet",
+  secondary: "bg-card text-ink border border-rule hover:border-steel/60",
+  ghost: "text-ink hover:bg-rule/40 border border-transparent",
+  danger: "bg-card text-bad border border-bad/40 hover:bg-bad/5",
 };
-const sizes = { sm: 'h-8 px-3 text-sm gap-1.5', md: 'h-10 px-4 gap-2', lg: 'h-12 px-5 text-[17px] gap-2.5' };
+const sizes = {
+  sm: "h-8 px-3 text-sm gap-1.5",
+  md: "h-10 px-4 gap-2",
+  lg: "h-12 px-5 text-[17px] gap-2.5",
+};
 export const Button = forwardRef(function Button(
-  { variant = 'secondary', size = 'md', icon, loading, className, children, disabled, ...rest },
+  {
+    variant = "secondary",
+    size = "md",
+    icon,
+    loading,
+    className,
+    children,
+    disabled,
+    ...rest
+  },
   ref,
 ) {
   return (
@@ -19,8 +33,8 @@ export const Button = forwardRef(function Button(
       ref={ref}
       disabled={disabled || loading}
       className={cx(
-        'inline-flex items-center justify-center rounded font-medium whitespace-nowrap transition-colors',
-        'disabled:opacity-50 disabled:cursor-not-allowed select-none',
+        "inline-flex items-center justify-center rounded font-medium whitespace-nowrap transition-colors",
+        "disabled:opacity-50 disabled:cursor-not-allowed select-none",
         variants[variant],
         sizes[size],
         className,
@@ -28,44 +42,66 @@ export const Button = forwardRef(function Button(
       {...rest}
     >
       {loading ? (
-        <Spinner size={size === 'sm' ? 14 : 16} />
+        <Spinner size={size === "sm" ? 14 : 16} />
       ) : (
-        icon && <Icon name={icon} size={size === 'sm' ? 16 : 18} />
+        icon && <Icon name={icon} size={size === "sm" ? 16 : 18} />
       )}
       {children}
     </button>
   );
 });
-export function ButtonLink({ to, variant = 'secondary', size = 'md', icon, children, className }) {
+export function ButtonLink({
+  to,
+  variant = "secondary",
+  size = "md",
+  icon,
+  children,
+  className,
+}) {
   return (
     <Link
       to={to}
       className={cx(
-        'inline-flex items-center justify-center rounded font-medium whitespace-nowrap transition-colors',
+        "inline-flex items-center justify-center rounded font-medium whitespace-nowrap transition-colors",
         variants[variant],
         sizes[size],
         className,
       )}
     >
-      {icon && <Icon name={icon} size={size === 'sm' ? 16 : 18} />}
+      {icon && <Icon name={icon} size={size === "sm" ? 16 : 18} />}
       {children}
     </Link>
   );
 }
 /* ------------------------------------------------------------------ form fields */
 const fieldBase =
-  'w-full rounded border border-rule bg-card px-3 text-ink placeholder:text-steel/70 ' +
-  'focus:outline-none focus:border-cabinet focus:ring-2 focus:ring-cabinet/20 disabled:opacity-60';
+  "w-full rounded border border-rule bg-card px-3 text-ink placeholder:text-steel/70 " +
+  "focus:outline-none focus:border-cabinet focus:ring-2 focus:ring-cabinet/20 disabled:opacity-60";
 export const Input = forwardRef(function Input({ className, ...p }, ref) {
-  return <input ref={ref} className={cx(fieldBase, 'h-10', className)} {...p} />;
+  return (
+    <input ref={ref} className={cx(fieldBase, "h-10", className)} {...p} />
+  );
 });
 export const Textarea = forwardRef(function Textarea({ className, ...p }, ref) {
-  return <textarea ref={ref} className={cx(fieldBase, 'py-2 leading-relaxed', className)} {...p} />;
+  return (
+    <textarea
+      ref={ref}
+      className={cx(fieldBase, "py-2 leading-relaxed", className)}
+      {...p}
+    />
+  );
 });
-export const Select = forwardRef(function Select({ className, children, ...p }, ref) {
+export const Select = forwardRef(function Select(
+  { className, children, ...p },
+  ref,
+) {
   return (
     <div className="relative">
-      <select ref={ref} className={cx(fieldBase, 'h-10 appearance-none pr-9', className)} {...p}>
+      <select
+        ref={ref}
+        className={cx(fieldBase, "h-10 appearance-none pr-9", className)}
+        {...p}
+      >
         {children}
       </select>
       <Icon
@@ -100,10 +136,18 @@ export function Spinner({ size = 18, className }) {
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      className={cx('animate-spin shrink-0', className)}
+      className={cx("animate-spin shrink-0", className)}
       aria-hidden
     >
-      <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeOpacity=".25" strokeWidth="3" />
+      <circle
+        cx="12"
+        cy="12"
+        r="9"
+        fill="none"
+        stroke="currentColor"
+        strokeOpacity=".25"
+        strokeWidth="3"
+      />
       <path
         d="M21 12a9 9 0 0 0-9-9"
         fill="none"
@@ -114,14 +158,17 @@ export function Spinner({ size = 18, className }) {
     </svg>
   );
 }
-export function PageLoader({ label = 'Loading' }) {
+export function PageLoader({ label = "Loading" }) {
   return (
-    <div className="flex min-h-[40vh] items-center justify-center gap-3 text-steel" role="status">
+    <div
+      className="flex min-h-[40vh] items-center justify-center gap-3 text-steel"
+      role="status"
+    >
       <Spinner /> <span>{label}…</span>
     </div>
   );
 }
-export function EmptyState({ icon = 'files', title, body, action }) {
+export function EmptyState({ icon = "files", title, body, action }) {
   return (
     <div className="ruled card-edge border-t-[3px] border-t-margin px-6 py-10 text-center">
       <Icon name={icon} size={28} className="mx-auto text-steel" />
@@ -138,7 +185,9 @@ export function ErrorState({ error, onRetry }) {
         <Icon name="alert" className="mt-0.5 text-bad" />
         <div className="min-w-0 flex-1">
           <p className="font-bold">This didn't load</p>
-          <p className="mt-0.5 break-words text-steel">{error?.message ?? 'Unknown error'}</p>
+          <p className="mt-0.5 break-words text-steel">
+            {error?.message ?? "Unknown error"}
+          </p>
           {onRetry && (
             <Button size="sm" icon="refresh" className="mt-3" onClick={onRetry}>
               Try again
@@ -150,14 +199,17 @@ export function ErrorState({ error, onRetry }) {
   );
 }
 export function Skeleton({ className }) {
-  return <div className={cx('animate-pulse rounded bg-rule/50', className)} />;
+  return <div className={cx("animate-pulse rounded bg-rule/50", className)} />;
 }
 /* ------------------------------------------------------------------ page chrome */
 export function PageHeader({ title, description, actions, back }) {
   return (
     <header className="mb-6 sm:mb-8">
       {back && (
-        <Link to={back.to} className="mb-3 inline-flex items-center gap-1 text-sm text-steel hover:text-ink">
+        <Link
+          to={back.to}
+          className="mb-3 inline-flex items-center gap-1 text-sm text-steel hover:text-ink"
+        >
           <Icon name="arrowLeft" size={16} /> {back.label}
         </Link>
       )}
@@ -166,7 +218,9 @@ export function PageHeader({ title, description, actions, back }) {
           <h1 className="text-[1.75rem] font-extrabold leading-tight tracking-[-0.015em] sm:text-[2.125rem]">
             {title}
           </h1>
-          {description && <p className="mt-1.5 max-w-2xl text-steel">{description}</p>}
+          {description && (
+            <p className="mt-1.5 max-w-2xl text-steel">{description}</p>
+          )}
         </div>
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </div>
@@ -175,16 +229,16 @@ export function PageHeader({ title, description, actions, back }) {
 }
 /* ------------------------------------------------------------------ badges */
 const statusStyles = {
-  draft: 'text-steel border-rule',
-  pending: 'text-warn border-warn/40',
-  approved: 'text-ok border-ok/40',
-  rejected: 'text-bad border-bad/40',
+  draft: "text-steel border-rule",
+  pending: "text-warn border-warn/40",
+  approved: "text-ok border-ok/40",
+  rejected: "text-bad border-bad/40",
 };
 export function StatusBadge({ status, className }) {
   return (
     <span
       className={cx(
-        'inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-[13px] font-bold',
+        "inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-[13px] font-bold",
         statusStyles[status],
         className,
       )}
@@ -195,48 +249,97 @@ export function StatusBadge({ status, className }) {
   );
 }
 export function ProcessingBadge({ status }) {
-  if (status === 'done') return null;
+  if (status === "done") return null;
   const map = {
-    queued: ['Waiting for AI', 'text-steel'],
-    processing: ['AI is reading', 'text-cabinet'],
-    failed: ['AI reading failed', 'text-bad'],
+    queued: ["Waiting for AI", "text-steel"],
+    processing: ["AI is reading", "text-cabinet"],
+    failed: ["AI reading failed", "text-bad"],
   };
   const [label, color] = map[status];
   return (
-    <span className={cx('inline-flex items-center gap-1.5 text-[13px] font-bold', color)}>
-      {status === 'processing' ? (
+    <span
+      className={cx(
+        "inline-flex items-center gap-1.5 text-[13px] font-bold",
+        color,
+      )}
+    >
+      {status === "processing" ? (
         <Spinner size={12} />
       ) : (
-        <Icon name={status === 'failed' ? 'alert' : 'clock'} size={14} />
+        <Icon name={status === "failed" ? "alert" : "clock"} size={14} />
       )}
       {label}
     </span>
   );
 }
 export function TypeLabel({ type }) {
-  return <span className="text-[13px] font-bold text-steel">{typeLabel(type)}</span>;
+  return (
+    <span className="text-[13px] font-bold text-steel">{typeLabel(type)}</span>
+  );
 }
 /** The record number. Monospace because it is a code people read out and type. */
 export function IndexNo({ value, className }) {
   return (
-    <span className={cx('font-mono text-[13px] font-semibold tracking-tight text-ink', className)}>
+    <span
+      className={cx(
+        "font-mono text-[13px] font-semibold tracking-tight text-ink",
+        className,
+      )}
+    >
       {value}
     </span>
   );
 }
 export function Tag({ children }) {
   return (
-    <span className="inline-block rounded-sm bg-rule/45 px-1.5 py-px text-[13px] text-ink">{children}</span>
+    <span className="inline-block rounded-sm bg-rule/45 px-1.5 py-px text-[13px] text-ink">
+      {children}
+    </span>
   );
 }
-export function Avatar({ name, size = 28 }) {
+/**
+ * A person's avatar. Pass `person` (a profile-like object: id, avatar_seed, full_name, email)
+ * or an explicit `seed`. `name` is only used for the initials fallback.
+ * The initials sit underneath, so the circle is never empty while the picture loads or if it can't.
+ */
+export function Avatar({ person, seed, name, size = 28, className }) {
+  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const drawSeed = seed ?? avatarSeed(person);
+  const label =
+    name ?? (person ? person.full_name?.trim() || person.email : "");
   return (
     <span
-      className="inline-flex shrink-0 items-center justify-center rounded-full border border-rule bg-desk text-[11px] font-bold text-steel"
-      style={{ width: size, height: size }}
+      className={cx(
+        "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-rule bg-desk text-[11px] font-bold text-steel",
+        className,
+      )}
+      style={{
+        width: size,
+        height: size,
+        fontSize: Math.max(10, Math.round(size * 0.34)),
+      }}
       aria-hidden
     >
-      {initials(name) || '?'}
+      {initials(label) || "?"}
+      {drawSeed && !failed && (
+        <img
+          key={drawSeed}
+          src={avatarUrl(drawSeed)}
+          alt=""
+          width={size}
+          height={size}
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onLoad={() => setLoaded(true)}
+          onError={() => setFailed(true)}
+          className={cx(
+            "absolute inset-0 h-full w-full bg-desk object-cover transition-opacity duration-200",
+            loaded ? "opacity-100" : "opacity-0",
+          )}
+        />
+      )}
     </span>
   );
 }
@@ -260,12 +363,20 @@ export function Modal({ open, onClose, title, children, footer }) {
         <div className="border-t-[3px] border-t-margin">
           <div className="flex items-center justify-between gap-4 px-5 pt-4">
             <h2 className="text-lg font-extrabold">{title}</h2>
-            <button onClick={onClose} className="rounded p-1 text-steel hover:text-ink" aria-label="Close">
+            <button
+              onClick={onClose}
+              className="rounded p-1 text-steel hover:text-ink"
+              aria-label="Close"
+            >
               <Icon name="x" />
             </button>
           </div>
           <div className="px-5 py-4">{children}</div>
-          {footer && <div className="flex justify-end gap-2 border-t border-rule px-5 py-3">{footer}</div>}
+          {footer && (
+            <div className="flex justify-end gap-2 border-t border-rule px-5 py-3">
+              {footer}
+            </div>
+          )}
         </div>
       )}
     </dialog>
@@ -287,14 +398,21 @@ export function Tabs({ tabs, value, onChange }) {
             aria-selected={active}
             onClick={() => onChange(t.id)}
             className={cx(
-              'relative flex h-11 items-center gap-1.5 whitespace-nowrap px-3 text-[15px] transition-colors',
-              active ? 'font-bold text-ink' : 'text-steel hover:text-ink',
+              "relative flex h-11 items-center gap-1.5 whitespace-nowrap px-3 text-[15px] transition-colors",
+              active ? "font-bold text-ink" : "text-steel hover:text-ink",
             )}
           >
             {t.icon && <Icon name={t.icon} size={17} />}
             {t.label}
-            {t.count != null && t.count > 0 && <span className="text-[12px] text-steel">{t.count}</span>}
-            {active && <span className="absolute inset-x-2 -bottom-px h-[3px] bg-margin" aria-hidden />}
+            {t.count != null && t.count > 0 && (
+              <span className="text-[12px] text-steel">{t.count}</span>
+            )}
+            {active && (
+              <span
+                className="absolute inset-x-2 -bottom-px h-[3px] bg-margin"
+                aria-hidden
+              />
+            )}
           </button>
         );
       })}
