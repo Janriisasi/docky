@@ -11,14 +11,38 @@ import { useMe } from "@/hooks/useAuth";
 import { Icon } from "@/components/Icon";
 import { Avatar, Button, Field, Input, PageHeader, cx } from "@/components/ui";
 import { avatarSeed, randomSeed } from "@/lib/avatar";
+const NAME_MAX = 50;
+const MOBILE_DIGITS = 10;
+
+/** Letters (any language, including accents) and single spaces only. */
+const cleanName = (v) =>
+  v
+    .replace(/[^\p{L}\p{M} ]/gu, "")
+    .replace(/^ +/, "")
+    .replace(/ {2,}/g, " ")
+    .slice(0, NAME_MAX);
+
+/** Digits only, without the +63 / 63 / 0 prefix, so pasted numbers like 0917… or +63917… still work. */
+const cleanMobile = (v) => {
+  let d = (v ?? "").replace(/\D/g, "");
+  if (d.startsWith("63") && d.length > MOBILE_DIGITS) d = d.slice(2);
+  else if (d.startsWith("0")) d = d.slice(1);
+  return d.slice(0, MOBILE_DIGITS);
+};
+
 const schema = z.object({
-  full_name: z.string().trim().min(2, "Enter your full name").max(120),
-  mobile_number: z
+  full_name: z
     .string()
     .trim()
+    .min(2, "Enter your full name")
+    .max(NAME_MAX, `Use ${NAME_MAX} characters or fewer`)
+    .regex(/^[\p{L}\p{M}]+(?: [\p{L}\p{M}]+)*$/u, "Use letters only"),
+  // Optional here: leave it empty to remove your number.
+  mobile_number: z
+    .string()
     .regex(
-      /^$|^\+?[0-9\s-]{7,16}$/,
-      "Enter a mobile number like +63 917 123 4567",
+      /^$|^9\d{9}$/,
+      "Enter 10 digits starting with 9, like 917 123 4567",
     ),
 });
 /** Pick a face: eight options at a time, shuffle for more. Saved as profiles.avatar_seed. */
@@ -120,20 +144,31 @@ export default function Settings() {
     register,
     handleSubmit,
     reset,
-    formState: { errors, isDirty, isSubmitting },
+    setValue,
+    formState: { errors, isDirty, isSubmitting, isSubmitted },
   } = useForm({
     resolver: zodResolver(schema),
     defaultValues: {
       full_name: me.full_name,
-      mobile_number: me.mobile_number ?? "",
+      mobile_number: cleanMobile(me.mobile_number),
     },
   });
+  // Filter what people type or paste as it happens, so disallowed characters never appear.
+  const filtered = (name, clean) =>
+    register(name, {
+      onChange: (e) =>
+        setValue(name, clean(e.target.value), {
+          shouldValidate: isSubmitted,
+          shouldDirty: true,
+        }),
+    });
+
   const save = handleSubmit(async (v) => {
     const { error } = await supabase
       .from("profiles")
       .update({
         full_name: v.full_name,
-        mobile_number: v.mobile_number || null,
+        mobile_number: v.mobile_number ? `+63${v.mobile_number}` : null,
       })
       .eq("id", me.id);
     if (error) return toast.error(rpcError(error).message);
@@ -161,12 +196,8 @@ export default function Settings() {
       setProgress(null);
     }
   };
-  const slug = (companyName ?? "company")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
   return (
-    <div className="max-w-2xl space-y-8">
+    <div className="w-full space-y-8">
       <PageHeader title="Settings" />
 
       <AvatarPicker
@@ -192,19 +223,44 @@ export default function Settings() {
             htmlFor="full_name"
             error={errors.full_name?.message}
           >
-            <Input id="full_name" {...register("full_name")} />
+            <Input
+              id="full_name"
+              autoComplete="name"
+              maxLength={NAME_MAX}
+              {...filtered("full_name", cleanName)}
+            />
           </Field>
           <Field
             label="Mobile number"
             htmlFor="mobile"
             error={errors.mobile_number?.message}
           >
-            <Input id="mobile" type="tel" {...register("mobile_number")} />
+            <div className="relative">
+              <span
+                aria-hidden
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-steel"
+              >
+                +63
+              </span>
+              <Input
+                id="mobile"
+                type="tel"
+                inputMode="numeric"
+                autoComplete="tel-national"
+                maxLength={MOBILE_DIGITS}
+                placeholder="917 123 4567"
+                style={{ paddingLeft: "3rem" }}
+                {...filtered("mobile_number", cleanMobile)}
+              />
+            </div>
           </Field>
           <Field label="Email" hint="Your email can't be changed here.">
             <Input value={me.email} readOnly disabled />
           </Field>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center justify-end gap-4">
+            <p className="text-steel">
+              <span className="capitalize">{me.role}</span> at {companyName}
+            </p>
             <Button
               type="submit"
               variant="primary"
@@ -213,35 +269,8 @@ export default function Settings() {
             >
               Save profile
             </Button>
-            <p className="text-steel">
-              <span className="capitalize">{me.role}</span> at {companyName}
-            </p>
           </div>
         </form>
-      </section>
-
-      <section className="card-edge p-5 opacity-90" aria-labelledby="mail">
-        <div className="flex items-center justify-between gap-3">
-          <h2
-            id="mail"
-            className="flex items-center gap-2 text-lg font-extrabold"
-          >
-            <Icon name="mail" /> Email ingestion
-          </h2>
-          <span className="rounded-sm border border-warn/40 px-2 py-0.5 text-[13px] font-bold text-warn">
-            Coming soon
-          </span>
-        </div>
-        <p className="mt-2 text-steel">
-          Soon you'll forward invoices and receipts to your company's inbox and
-          they'll be filed automatically.
-        </p>
-        <p
-          className="mt-3 break-all rounded border border-dashed border-rule bg-desk px-3 py-2 font-mono text-[14px] text-steel"
-          aria-label="Planned address"
-        >
-          docs@{slug}.docky.app
-        </p>
       </section>
 
       {isAdmin && (
@@ -257,14 +286,11 @@ export default function Settings() {
             all documents, comments and shares, and the full audit log. Keep it
             as a local backup.
           </p>
-          <Button
-            className="mt-4"
-            icon="download"
-            onClick={runExport}
-            loading={!!progress}
-          >
-            {progress ? `${progress.label}… ${progress.pct}%` : "Export all"}
-          </Button>
+          <div className="mt-4 flex justify-end">
+            <Button icon="download" onClick={runExport} loading={!!progress}>
+              {progress ? `${progress.label}… ${progress.pct}%` : "Export all"}
+            </Button>
+          </div>
           {progress && (
             <div className="mt-3 h-1.5 rounded-full bg-rule">
               <div
