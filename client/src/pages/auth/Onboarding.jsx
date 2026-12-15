@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -11,6 +11,9 @@ import { useAuth } from '@/hooks/useAuth';
 import { Icon } from '@/components/Icon';
 import { Button, Field, Input, PageLoader, Textarea, cx } from '@/components/ui';
 import { AuthShell, FormError } from './AuthShell';
+
+// Remembers the choice made before signing up, so it survives email verification.
+const INTENT_KEY = 'docky.onboarding_intent';
 
 const schema = z.object({
   name: z.string().trim().min(2, 'Use at least 2 characters').max(80, 'Keep it under 80 characters'),
@@ -29,7 +32,7 @@ function Choice({ icon, title, body, active, onClick }) {
     <button
       type="button"
       onClick={onClick}
-      aria-pressed={active}
+      aria-pressed={active === undefined ? undefined : active}
       className={cx(
         'flex w-full items-start gap-4 rounded-card border-2 p-4 text-left transition-colors',
         active ? 'border-cabinet bg-cabinet/10' : 'border-rule bg-card hover:border-steel/60',
@@ -68,6 +71,18 @@ export default function Onboarding() {
     },
   });
 
+  // Coming from the front door: open the step they asked for.
+  useEffect(() => {
+    if (!session) return;
+    try {
+      const intent = localStorage.getItem(INTENT_KEY);
+      if (intent === 'create' || intent === 'join') setMode(intent);
+      localStorage.removeItem(INTENT_KEY);
+    } catch {
+      /* storage blocked: they just pick again */
+    }
+  }, [session?.user.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // While a request is waiting, check every few seconds whether an admin has approved it.
   useEffect(() => {
     if (!pending.data) return;
@@ -79,7 +94,7 @@ export default function Onboarding() {
   }, [pending.data?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading || pending.isLoading) return <PageLoader label="Setting things up" />;
-  if (!session) return <Navigate to="/login" replace />;
+  if (!session) return <GuestStart />;
   if (profile?.company_id) return <Navigate to="/" replace />;
 
   const done = async (message) => {
@@ -340,11 +355,35 @@ function JoinCompany({ initialQuery, onSent }) {
   );
 }
 
-function InviteLink() {
-  const [open, setOpen] = useState(false);
+/** Paste an invitation link (or bare token) and open it. */
+function InviteForm({ autoFocus }) {
   const [text, setText] = useState('');
   const navigate = useNavigate();
   const token = tokenFrom(text);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (token) navigate(`/invite/${token}`);
+      }}
+      className="mt-3 flex gap-2"
+    >
+      <Input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        autoFocus={autoFocus}
+        placeholder="Paste the link from your email"
+        aria-label="Invitation link"
+      />
+      <Button type="submit" variant="primary" disabled={!token}>
+        Open
+      </Button>
+    </form>
+  );
+}
+
+function InviteLink() {
+  const [open, setOpen] = useState(false);
   return (
     <div className="mt-6 border-t border-rule pt-4">
       <button
@@ -354,25 +393,61 @@ function InviteLink() {
       >
         <Icon name={open ? 'chevronDown' : 'chevronRight'} size={17} /> I have an invitation link
       </button>
-      {open && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (token) navigate(`/invite/${token}`);
-          }}
-          className="mt-3 flex gap-2"
-        >
-          <Input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Paste the link from your email"
-            aria-label="Invitation link"
-          />
-          <Button type="submit" variant="primary" disabled={!token}>
-            Open
-          </Button>
-        </form>
-      )}
+      {open && <InviteForm />}
     </div>
+  );
+}
+
+/**
+ * The front door for people who are not signed in (the landing page's "I have an invitation"
+ * button comes here). Creating or joining a company needs an account, so those two choices go
+ * to signup, and onboarding picks the choice back up afterwards. An invitation link goes
+ * straight to its own page, which handles signup by itself.
+ */
+export function GuestStart() {
+  const navigate = useNavigate();
+  const [showInvite, setShowInvite] = useState(false);
+  const go = (intent) => {
+    try {
+      localStorage.setItem(INTENT_KEY, intent);
+    } catch {
+      /* storage blocked: they just pick again after signing up */
+    }
+    navigate('/signup');
+  };
+  return (
+    <AuthShell
+      title="Get started with DocKy"
+      subtitle="DocKy keeps documents inside a company. Which sounds like you?"
+    >
+      <div className="space-y-3">
+        <Choice
+          icon="mail"
+          active={showInvite}
+          onClick={() => setShowInvite((v) => !v)}
+          title="I have an invitation"
+          body="Open the link from the email your company admin sent you."
+        />
+        {showInvite && <InviteForm autoFocus />}
+        <Choice
+          icon="plus"
+          onClick={() => go('create')}
+          title="I'm starting a company"
+          body="Create an account, then name your company. You become its admin."
+        />
+        <Choice
+          icon="users"
+          onClick={() => go('join')}
+          title="My company already uses DocKy"
+          body="Create an account, then find it by name and ask its admin to let you in."
+        />
+      </div>
+      <p className="mt-8 text-center text-[15px] text-steel">
+        Already have an account?{' '}
+        <Link to="/login?next=%2Fonboarding" className="font-bold text-cabinet hover:underline">
+          Log in
+        </Link>
+      </p>
+    </AuthShell>
   );
 }

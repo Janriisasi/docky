@@ -49,14 +49,8 @@ export default function App() {
       />
       <Route path="/verify-email" element={<VerifyEmail />} />
       <Route path="/invite/:token" element={<Invite />} />
-      <Route
-        path="/onboarding"
-        element={
-          <RequireAuth>
-            <Onboarding />
-          </RequireAuth>
-        }
-      />
+      {/* Open to visitors too: signed-out people see the "get started" choices, signed-in people their setup step. */}
+      <Route path="/onboarding" element={<Onboarding />} />
       <Route path="/no-company" element={<Navigate to="/onboarding" replace />} />
 
       <Route

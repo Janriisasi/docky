@@ -53,7 +53,7 @@ export default function Landing() {
             ) : (
               <>
                 <Link
-                  to="/signup"
+                  to="/onboarding"
                   className="hidden h-8 items-center px-3 text-[15px] font-medium text-steel hover:text-ink sm:inline-flex"
                 >
                   I have an invitation
@@ -99,7 +99,7 @@ export default function Landing() {
                 {session ? 'Open DocKy' : 'Log in'}
               </ButtonLink>
               {!session && (
-                <ButtonLink to="/signup" size="lg">
+                <ButtonLink to="/onboarding" size="lg">
                   I have an invitation
                 </ButtonLink>
               )}
