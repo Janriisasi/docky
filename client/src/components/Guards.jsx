@@ -1,15 +1,16 @@
 import { Suspense, lazy } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
+import { isStandalone } from '@/pwa/install';
 import { PageLoader } from './ui';
 const Landing = lazy(() => import('@/pages/landing/Landing'));
-/** Logged-out visitors to "/" see the landing page; any other private URL sends them to log in. */
+/** Logged-out visitors to "/" in a browser see the landing page; in the installed PWA or on any other URL they go to log in. */
 export function RequireAuth({ children }) {
   const { session, loading } = useAuth();
   const loc = useLocation();
   if (loading) return <PageLoader label="Opening DocKy" />;
   if (!session) {
-    if (loc.pathname === '/')
+    if (loc.pathname === '/' && !isStandalone())
       return (
         <Suspense fallback={<PageLoader label="Opening DocKy" />}>
           <Landing />
