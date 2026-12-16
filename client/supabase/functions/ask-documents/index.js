@@ -1,4 +1,4 @@
-// ask-documents (RAG-lite): full-text retrieve → grounded answer with citations.
+// ask-documents (RAG): full-text retrieve → grounded answer with citations.
 // Follow-ups use the conversation's recent messages, read from the database.
 import { serve, json, requireString, requireUuid } from '../_shared/http.js';
 import { getContext } from '../_shared/supabase.js';

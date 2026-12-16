@@ -11,6 +11,7 @@ import { useMe } from "@/hooks/useAuth";
 import { Icon } from "@/components/Icon";
 import { Avatar, Button, Field, Input, PageHeader, cx } from "@/components/ui";
 import { avatarSeed, randomSeed } from "@/lib/avatar";
+ import { InstallCard } from '@/pwa/InstallCard';
 const NAME_MAX = 50;
 const MOBILE_DIGITS = 10;
 
@@ -272,6 +273,8 @@ export default function Settings() {
           </div>
         </form>
       </section>
+
+      <InstallCard />
 
       {isAdmin && (
         <section className="card-edge p-5" aria-labelledby="exp">

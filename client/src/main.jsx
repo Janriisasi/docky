@@ -6,6 +6,8 @@ import { Toaster } from 'sonner';
 import App from './App';
 import { AuthProvider } from './hooks/useAuth';
 import { configError } from './lib/supabase';
+import './pwa/install'; // listens for the browser's install prompt from the very start
+import { initPwa } from './pwa/register';
 import './index.css';
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 15_000 } },
@@ -39,3 +41,6 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     )}
   </React.StrictMode>,
 );
+
+// Service worker, update prompt and offline notice. After the first render so <Toaster /> exists.
+if (!configError) initPwa();

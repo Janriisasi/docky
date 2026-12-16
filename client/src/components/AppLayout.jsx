@@ -9,6 +9,7 @@ import { Icon } from './Icon';
 import { NotificationBell } from './NotificationBell';
 import PillNav from './PillNav';
 import { Avatar, cx } from './ui';
+import { useInstall } from '@/pwa/install';
 function useReviewCount(userId, isAdmin, canReview) {
   return useQuery({
     queryKey: ['dashboard', 'review-count', userId],
@@ -36,6 +37,7 @@ export function AppLayout() {
   const reviewCount = useReviewCount(me.id, isAdmin, canReview).data ?? 0;
   const [menuOpen, setMenuOpen] = useState(false);
   const loc = useLocation();
+  const { canPrompt, install } = useInstall(); // true only when the browser is ready to install DocKy
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef(null);
   // close the profile menu on an outside click or Escape
@@ -171,6 +173,18 @@ export function AppLayout() {
                     >
                       <Icon name={settings.icon} size={19} /> {settings.label}
                     </Link>
+                    {canPrompt && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          install();
+                        }}
+                        className="flex h-10 w-full items-center gap-3 rounded px-3 text-[15px] text-ink hover:bg-desk"
+                      >
+                        <Icon name="download" size={19} /> Install app
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={signOut}
@@ -234,6 +248,17 @@ export function AppLayout() {
             </div>
             <nav className="mt-2 space-y-0.5">
               {[...main.slice(3).filter((i) => i.to !== '/trash'), ...admin, main.at(-1), settings].map((i) => link(i, () => setMenuOpen(false)))}
+              {canPrompt && (
+                <button
+                  onClick={() => {
+                    setMenuOpen(false);
+                    install();
+                  }}
+                  className="flex h-10 w-full items-center gap-3 rounded px-3 text-[15px] text-steel hover:text-ink"
+                >
+                  <Icon name="download" size={19} /> Install app
+                </button>
+              )}
               <button
                 onClick={signOut}
                 className="flex h-10 w-full items-center gap-3 rounded px-3 text-[15px] text-margin"

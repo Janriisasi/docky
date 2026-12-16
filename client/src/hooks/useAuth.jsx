@@ -36,7 +36,9 @@ export function AuthProvider({ children }) {
       session,
       profile: profileQ.data ?? null,
       companyName: profileQ.data?.company?.name ?? null,
-      loading: !ready || (!!userId && profileQ.isLoading),
+      // isPending (not isLoading): offline, the profile query is paused, and a paused query is
+      // still waiting. Treating it as "loaded, no company" would send you to onboarding.
+      loading: !ready || (!!userId && profileQ.isPending),
       isAdmin: profileQ.data?.role === 'admin',
       refreshProfile: () => profileQ.refetch(),
       signOut: async () => {
