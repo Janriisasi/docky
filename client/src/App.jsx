@@ -1,6 +1,7 @@
 import { Suspense, lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { PageLoader } from './components/ui';
+import { InstallPromptModal } from './pwa/InstallPromptModal';
 import { AppLayout } from './components/AppLayout';
 import { GuestOnly, RequireAdmin, RequireAuth, RequireCompany } from './components/Guards';
 import Login from './pages/auth/Login';
@@ -22,7 +23,9 @@ const Landing = lazy(() => import('./pages/landing/Landing'));
 const DocumentDetail = lazy(() => import('./pages/DocumentDetail'));
 export default function App() {
   return (
-    <Routes>
+    <>
+      <InstallPromptModal />
+      <Routes>
       <Route
         path="/login"
         element={
@@ -96,5 +99,6 @@ export default function App() {
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }
