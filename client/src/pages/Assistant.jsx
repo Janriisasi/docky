@@ -27,7 +27,7 @@ function Answer({ text, sources }) {
           <Link
             key={i}
             to={`/documents/${src.id}`}
-            className="mx-0.5 rounded-sm border border-rule bg-desk px-1 font-mono text-[13px] font-semibold text-cabinet hover:border-cabinet"
+            className="mx-0.5 whitespace-nowrap rounded-sm border border-rule bg-desk px-1 font-mono text-[13px] font-semibold text-cabinet hover:border-cabinet"
           >
             {src.index_no}
           </Link>
@@ -341,7 +341,7 @@ export default function Assistant() {
                   ) : (
                     <div
                       className={cx(
-                        'w-full max-w-[95%] space-y-3 rounded-card p-4',
+                        'w-full min-w-0 max-w-[95%] space-y-3 rounded-card p-4',
                         m.error ? 'border border-bad/30 bg-bad/5 text-bad' : 'card-edge',
                       )}
                     >
@@ -351,13 +351,16 @@ export default function Assistant() {
                           <p className="mb-1.5 text-[13px] font-bold text-steel">Sources</p>
                           <ul className="flex flex-wrap gap-2">
                             {m.sources.map((s) => (
-                              <li key={s.id}>
+                              <li key={s.id} className="min-w-0 max-w-full">
                                 <Link
                                   to={`/documents/${s.id}`}
-                                  className="inline-flex max-w-full items-center gap-2 rounded border border-rule bg-desk px-2.5 py-1 hover:border-cabinet"
+                                  title={s.title ?? 'Untitled'}
+                                  className="flex max-w-full items-center gap-2 rounded border border-rule bg-desk px-2.5 py-1 hover:border-cabinet"
                                 >
-                                  <span className="font-mono text-[12px] font-semibold">{s.index_no}</span>
-                                  <span className="truncate text-[14px]">{s.title ?? 'Untitled'}</span>
+                                  <span className="shrink-0 whitespace-nowrap font-mono text-[12px] font-semibold">
+                                    {s.index_no}
+                                  </span>
+                                  <span className="min-w-0 truncate text-[14px]">{s.title ?? 'Untitled'}</span>
                                 </Link>
                               </li>
                             ))}
@@ -379,7 +382,7 @@ export default function Assistant() {
                 {notice}
               </p>
             )}
-            <div ref={end} />
+            <div ref={end} className="scroll-mb-40 lg:scroll-mb-20" />
           </div>
 
           <form
@@ -387,7 +390,7 @@ export default function Assistant() {
               e.preventDefault();
               send();
             }}
-            className="sticky bottom-20 mt-6 flex items-end gap-2 border-t border-rule bg-desk/95 py-3 backdrop-blur lg:bottom-0"
+            className="sticky bottom-20 mt-6 flex items-end gap-2 border-t border-rule bg-desk/95 py-3 backdrop-blur after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-desk after:content-[''] lg:bottom-0 lg:after:hidden"
           >
             <Textarea
               ref={input}
