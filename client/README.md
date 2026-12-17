@@ -1,134 +1,620 @@
-# DocKy
+<h1 align="center">
+  <img src="./public/favicon.jpeg" alt="DocKy duck icon" width="56" height="56" align="absmiddle">
+  &nbsp;DocKy
+</h1>
 
-AI-powered document management prototype for GECO Asia Solution 14. Scan or upload a paper document, and DocKy reads it with Gemini, files it with an index number, makes every word searchable, and keeps every version and every action on record.
+<p align="center">
+  <b>AI-powered document management for small companies.</b><br>
+  Scan it. Find it. Trace it.
+</p>
 
-**Stack:** React + Vite + JavaScript (JSX) + Tailwind · React Router · TanStack Query · react-hook-form + zod · Supabase (Auth, Postgres, Storage, RLS, Realtime, Edge Functions) · Gemini (server-side only) · Brevo (auth SMTP + invites).
+<p align="center">
+  <img alt="React 18" src="https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react&logoColor=white">
+  <img alt="Vite 5" src="https://img.shields.io/badge/Vite-5-646CFF?style=flat-square&logo=vite&logoColor=white">
+  <img alt="Tailwind CSS 3" src="https://img.shields.io/badge/Tailwind_CSS-3-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white">
+  <img alt="Supabase" src="https://img.shields.io/badge/Supabase-Postgres_%2B_RLS-3FCF8E?style=flat-square&logo=supabase&logoColor=white">
+  <img alt="Google Gemini" src="https://img.shields.io/badge/Google-Gemini-8E75B2?style=flat-square&logo=googlegemini&logoColor=white">
+</p>
 
-## 1. Set up Supabase
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#installation--setup">Setup</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="#security-model">Security</a> ·
+  <a href="#faq--troubleshooting">FAQ</a>
+</p>
 
-1. Create a project at supabase.com. Copy the **Project URL**, **anon key** and **service role key** (Settings → API).
-2. Install the CLI and link: `npx supabase login` then `npx supabase link --project-ref YOUR-REF`.
-3. Run the migrations: `npx supabase db push`.
-   (No CLI? Paste `supabase/migrations/0001…0007` into the SQL editor, in order.)
-4. Load demo data: paste `supabase/seed.sql` into the SQL editor and run it. (`npx supabase db reset --linked` also works but wipes the project.)
-5. Upload the sample files the seed refers to:
-   ```bash
-   cp .env.example .env            # fill in the three values + SUPABASE_SERVICE_ROLE_KEY
-   npm install
-   npm run seed:files
-   ```
-   The service role key is used only by this local script. Never put it in code that ships to the browser.
+---
 
-### Auth settings (Authentication → …)
+## Overview
 
-- **URL Configuration:** Site URL = your deployed URL. Add `http://localhost:5173/**` and `https://YOUR-APP/**` to Redirect URLs.
-- **Providers → Email:** keep “Confirm email” on.
-- **SMTP (Brevo):** enable custom SMTP. Host `smtp-relay.brevo.com`, port `587`, username = your Brevo SMTP login, password = your Brevo SMTP key, sender = a verified Brevo sender.
+Scan a paper invoice with your phone, or upload a PDF or image, and DocKy does the rest:
 
-### Edge Function secrets and deploy
+- reads it with Google Gemini,
+- gives it a permanent index number,
+- extracts the vendor, dates, and total,
+- makes every word on the page searchable,
+- routes it for approval, and
+- records every action in an append-only audit log.
+
+**Stack:** React 18 + Vite 5 + JavaScript · Tailwind CSS 3 · Supabase (Auth, Postgres + RLS, Storage, Realtime, Edge Functions on Deno) · Google Gemini
+
+The repository is a two-part project:
+
+| Path | What it is |
+|---|---|
+| `client/` | The whole application: the React SPA **and** the Supabase project (migrations, seed, Edge Functions) |
+| `supabase/` | CLI state only (`.temp/linked-project.json`); the real Supabase assets live in `client/supabase/` |
+
+### Why a duck?
+
+A duck stays afloat however muddy or choppy the water gets, and it keeps paddling underneath. Company files are the same: folders pile up, filenames are inconsistent, and paper gets mixed in with everything else. However messy the water, DocKy keeps your documents organized, summarized, and on top. It looks calm on the surface while OCR, tagging, indexing, and audit logging do the work underneath.
+
+---
+
+## Table of Contents
+
+- [Features](#features)
+- [Quick start](#quick-start)
+- [Architecture](#architecture)
+- [Repository layout](#repository-layout)
+- [Requirements](#requirements)
+- [Installation & setup](#installation--setup)
+- [Usage](#usage)
+- [Configuration](#configuration)
+- [Data model](#data-model)
+- [Edge Functions](#edge-functions)
+- [PWA](#pwa-and-offline-behaviour)
+- [Security model](#security-model)
+- [Development scripts](#development-scripts)
+
+---
+
+## Features
+
+**Capture**
+- Scan with the phone camera (`capture="environment"`), upload a file, or record a document received by email.
+- Accepted types: PDF, JPG, PNG. Hard limit 10 MB. Phone photos are compressed in the browser (`browser-image-compression`, max 2 MB / 2400 px) before upload.
+- Real upload progress (direct Storage REST + XHR, because `supabase-js` has no progress callback) and an on-screen "AI is reading your document" stage.
+
+**AI reading (`process-document`)**
+- Full OCR text, document classification (`invoice`, `receipt`, `purchase_order`, `contract`, `memo`, `report`, `letter`, `id_document`, `other`), a title, a 1–2 sentence summary, and up to 6 lowercase tags.
+- Structured field extraction: vendor, customer, document number, date, due date, total amount, and ISO currency, returned as schema-constrained JSON.
+- Per-version processing. The detail page offers **Retry** if the AI call fails, and the uploaded file is never lost.
+
+**Search**
+- Postgres full-text search over OCR text, titles, tags, and index numbers via the `search_documents` RPC, with a rank boost for index-number and title matches.
+- Snippets with `⟦ ⟧` headline markers rendered as React `<mark>` nodes. No HTML is ever injected.
+- Filters for type, status, owner, date range, and file format. The query is debounced into the URL, so searches are shareable and back-button friendly.
+
+**Versioning**
+- Every upload becomes an immutable version (`v1`, `v2`, …). Restoring an older version goes through the `restore_version` RPC, which appends a new version marked "Restored from v…" and makes its text the searchable text.
+- Files are served only through 60-second signed URLs from a private bucket, and stored objects cannot be updated or deleted.
+
+**Review & approval**
+- Submit a document to a reviewer, then approve or reject it (a comment is required to reject). Reviewers see documents they own, that are shared with them, or that were assigned to them.
+- Sharing with `view` or `edit` permission, comments, and a live notification bell.
+
+**Ask DocKy (AI assistant)**
+- `ask-document`: answers a question from one document only.
+- `ask-documents`: retrieval-augmented Q&A across the company's documents, with inline citations by index number (`[DOC-2026-00042]`), awareness of recent conversation turns for follow-ups, small-talk short-circuiting, and refusal to answer from outside knowledge.
+- Conversations persist in Supabase, and chat state survives navigation (external store in `src/lib/chatStore.js`).
+
+**Admin**
+- Company-wide audit log (append-only, enforced by trigger), user role management, invitations with revoke, admin hand-over, and join-request approval.
+- "Export everything": a ZIP of every file across all versions plus `metadata.json` and `audit-log.json` (`jszip`, loaded lazily).
+
+**Company lifecycle**
+- Onboarding flow to create a company or request to join an existing one, email invitations (`/invite/:token`), and email verification.
+
+**PWA**
+- Installable on desktop and Android, with an in-app install prompt and an install card in Settings. iOS gets Share → Add to Home Screen guidance.
+- App shortcuts (Add document / Documents / Ask DocKy). `registerType: 'prompt'` means updates are never swapped in silently. Update checks run hourly and on visibility change, and offline/online toasts keep users informed.
+- Private data is never cached: every `*.supabase.co` request is `NetworkOnly`.
+
+**Landing page**
+- Logged-out visitors to `/` see a marketing landing page (also at `/welcome`) with pinned scroll scenes, parallax, and interactive mock-ups. It is driven by CSS variables from a single scroll loop, so scrolling causes no React re-renders, and it respects `prefers-reduced-motion`.
+
+---
+
+## Quick start
+
+For a short path to a running app. Each step is explained in [Installation & setup](#installation--setup).
+
+```bash
+cd client
+npm install
+
+# 1. Create client/.env with your Supabase URL and anon key (see Configuration)
+# 2. Link your Supabase project and apply the migrations
+npx supabase login
+npx supabase link --project-ref YOUR_PROJECT_REF
+npx supabase db push
+
+# 3. Set the Edge Function secrets and deploy the functions
+npx supabase secrets set GEMINI_API_KEY=... APP_URL=http://localhost:5173
+npx supabase functions deploy process-document ask-document ask-documents send-invite
+
+# 4. Start the app
+npm run dev        # http://localhost:5173
+```
+
+> [NOTE]
+> The phone camera needs HTTPS. Test scanning against a deployed URL or a tunnel.
+
+---
+
+## Architecture
+
+```
+Browser (React SPA, anon key only)
+   │
+   ├─ PostgREST / RPC ────────► Postgres  ── RLS + triggers + SECURITY INVOKER RPCs
+   ├─ Storage REST ───────────► private "documents" bucket (signed URLs, 60 s)
+   ├─ Realtime ───────────────► notifications channel (RLS-filtered per user)
+   └─ Functions invoke ───────► Supabase Edge Functions (Deno)
+                                    ├─ process-document ──► Gemini (OCR + classify + extract)
+                                    ├─ ask-document     ──► Gemini (single-doc Q&A)
+                                    ├─ ask-documents    ──► full-text retrieve → Gemini (RAG)
+                                    └─ send-invite      ──► SMTP / Resend / Brevo
+```
+
+Everything privileged happens in Postgres or in an Edge Function. The browser only ever holds the **anon** key. Gemini and mail credentials exist solely as Edge Function secrets.
+
+---
+
+## Repository layout
+
+<details>
+<summary><b>Show the full tree</b></summary>
+
+```
+├── client
+│   ├── demo
+│   │   └── print-this-invoice.pdf
+│   ├── public
+│   │   ├── _redirects
+│   │   ├── apple-touch-icon.png
+│   │   ├── auth-page-bg.png
+│   │   ├── favicon.jpeg
+│   │   ├── icons.svg
+│   │   ├── pwa-192x192.png
+│   │   ├── pwa-512x512.png
+│   │   └── pwa-maskable-512x512.png
+│   ├── scripts
+│   │   └── upload-seed-files.mjs
+│   ├── src
+│   │   ├── assets
+│   │   │   ├── hero.png
+│   │   │   ├── react.svg
+│   │   │   └── vite.svg
+│   │   ├── components
+│   │   │   ├── detail
+│   │   │   │   ├── ActivityTab.jsx
+│   │   │   │   ├── AskTab.jsx
+│   │   │   │   ├── CommentsTab.jsx
+│   │   │   │   ├── DetailsTab.jsx
+│   │   │   │   ├── ReviewControls.jsx
+│   │   │   │   ├── ShareTab.jsx
+│   │   │   │   └── VersionsTab.jsx
+│   │   │   ├── ActivityTimeline.jsx
+│   │   │   ├── AppLayout.jsx
+│   │   │   ├── Brand.jsx
+│   │   │   ├── DocumentPreview.jsx
+│   │   │   ├── Guards.jsx
+│   │   │   ├── Highlight.jsx
+│   │   │   ├── Icon.jsx
+│   │   │   ├── IndexCard.jsx
+│   │   │   ├── NotificationBell.jsx
+│   │   │   ├── PillNav.jsx
+│   │   │   └── ui.jsx
+│   │   ├── hooks
+│   │   │   ├── useAuth.jsx
+│   │   │   ├── useMembers.js
+│   │   │   └── useNotifications.js
+│   │   ├── lib
+│   │   │   ├── api.js
+│   │   │   ├── audit.js
+│   │   │   ├── avatar.js
+│   │   │   ├── chatStore.js
+│   │   │   ├── exportAll.js
+│   │   │   ├── files.js
+│   │   │   ├── format.js
+│   │   │   └── supabase.js
+│   │   ├── pages
+│   │   │   ├── admin
+│   │   │   │   ├── Audit.jsx
+│   │   │   │   └── Users.jsx
+│   │   │   ├── auth
+│   │   │   │   ├── AuthShell.jsx
+│   │   │   │   ├── Invite.jsx
+│   │   │   │   ├── Login.jsx
+│   │   │   │   ├── NoCompany.jsx
+│   │   │   │   ├── Onboarding.jsx
+│   │   │   │   ├── Signup.jsx
+│   │   │   │   └── VerifyEmail.jsx
+│   │   │   ├── landing
+│   │   │   │   ├── Assistant.jsx
+│   │   │   │   ├── Hero.jsx
+│   │   │   │   ├── History.jsx
+│   │   │   │   ├── Landing.jsx
+│   │   │   │   ├── Marquee.jsx
+│   │   │   │   ├── Roles.jsx
+│   │   │   │   ├── SearchDemo.jsx
+│   │   │   │   ├── Security.jsx
+│   │   │   │   ├── Story.jsx
+│   │   │   │   ├── landing.css
+│   │   │   │   ├── mocks.jsx
+│   │   │   │   └── scroll.js
+│   │   │   ├── Assistant.jsx
+│   │   │   ├── Dashboard.jsx
+│   │   │   ├── DocumentDetail.jsx
+│   │   │   ├── Documents.jsx
+│   │   │   ├── NewDocument.jsx
+│   │   │   ├── Review.jsx
+│   │   │   ├── Settings.jsx
+│   │   │   └── Trash.jsx
+│   │   ├── pwa
+│   │   │   ├── InstallCard.jsx
+│   │   │   ├── InstallPromptModal.jsx
+│   │   │   ├── install.js
+│   │   │   └── register.js
+│   │   ├── App.css
+│   │   ├── App.jsx
+│   │   ├── index.css
+│   │   └── main.jsx
+│   ├── supabase
+│   │   ├── .temp
+│   │   │   ├── cli-latest
+│   │   │   └── linked-project.json
+│   │   ├── functions
+│   │   │   ├── _shared
+│   │   │   │   ├── gemini.js
+│   │   │   │   ├── http.js
+│   │   │   │   ├── mail.js
+│   │   │   │   └── supabase.js
+│   │   │   ├── ask-document
+│   │   │   │   └── index.js
+│   │   │   ├── ask-documents
+│   │   │   │   └── index.js
+│   │   │   ├── process-document
+│   │   │   │   └── index.js
+│   │   │   ├── send-invite
+│   │   │   │   └── index.js
+│   │   │   └── deno.json
+│   │   ├── migrations
+│   │   │   ├── 0001_schema.sql
+│   │   │   ├── 0002_helpers.sql
+│   │   │   ├── 0003_triggers.sql
+│   │   │   ├── 0004_rpcs.sql
+│   │   │   ├── 0005_rls.sql
+│   │   │   ├── 0006_storage.sql
+│   │   │   └── 0007_realtime.sql
+│   │   ├── seed-files
+│   │   │   ├── 01-invoice-v1.png
+│   │   │   ├── 01-invoice-v2.png
+│   │   │   ├── 01-invoice-v3.png
+│   │   │   ├── 02-receipt.png
+│   │   │   ├── 03-purchase-order.png
+│   │   │   ├── 04-memo.pdf
+│   │   │   ├── 05-invoice.png
+│   │   │   ├── 06-taxi.png
+│   │   │   ├── 07-email-invoice.png
+│   │   │   ├── 08-lease.pdf
+│   │   │   └── manifest.json
+│   │   ├── config.toml
+│   │   └── seed.sql
+│   ├── .gitignore
+│   ├── .prettierrc
+│   ├── README.md
+│   ├── eslint.config.js
+│   ├── index.html
+│   ├── jsconfig.json
+│   ├── package-lock.json
+│   ├── package.json
+│   ├── postcss.config.js
+│   ├── tailwind.config.js
+│   ├── tsconfig.tsbuildinfo
+│   ├── vercel.json
+│   └── vite.config.js
+└── README.md
+```
+
+</details>
+
+Import alias: `@/` maps to `client/src/` (configured in both `vite.config.js` and `jsconfig.json`).
+
+---
+
+## Requirements
+
+- **Node.js 18+** (Vite 5). Developed on Node 24.
+- **npm** (a `package-lock.json` is committed).
+- A **Supabase** project (the free tier is fine).
+- A **Google AI Studio API key** for Gemini.
+- A transactional email provider for invitations: **SMTP (e.g. Gmail, port 465)**, **Resend**, or **Brevo**. Supabase dashboard SMTP is configured separately and is what sends auth emails (verification, password reset).
+- Supabase CLI (`npx supabase`) for migrations and function deploys. This is optional, since the SQL editor works too.
+- HTTPS for camera access (localhost is treated as secure; a phone camera is not).
+
+---
+
+## Installation & setup
+
+All commands run from the `client/` directory.
+
+### 1. Create and link the Supabase project
+
+```bash
+cd client
+npm install
+
+# Create a project at supabase.com, then:
+npx supabase login
+npx supabase link --project-ref YOUR_PROJECT_REF
+```
+
+Copy from **Settings → API**: Project URL, `anon` key, and `service_role` key.
+
+### 2. Run migrations and seed
+
+```bash
+npx supabase db push
+```
+
+No CLI? Paste `client/supabase/migrations/0001…0007` into the SQL editor **in numeric order**.
+
+Then load the demo data: paste `client/supabase/seed.sql` into the SQL editor and run it. (`npx supabase db reset --linked` also works, but it wipes the project first.)
+
+Upload the sample files the seed refers to:
+
+```bash
+# create client/.env (see Configuration) including SUPABASE_SERVICE_ROLE_KEY
+npm run seed:files
+```
+
+The service-role key is used **only** by this local script. It is never imported by browser code, and `.env` is gitignored.
+
+### 3. Auth and SMTP settings
+
+In the Supabase dashboard:
+
+- **Authentication → URL Configuration**: set Site URL to your deployed URL. Add `http://localhost:5173/**` and `https://YOUR-APP/**` to Redirect URLs.
+- **Authentication → Providers → Email**: keep **Confirm email** on.
+- **Authentication → SMTP** (used for verification and password-reset emails only): for example Brevo, with host `smtp-relay.brevo.com`, port `587`, username = your Brevo SMTP login, password = your Brevo SMTP key, and sender = a verified Brevo sender.
+
+### 4. Edge Function secrets and deploy
 
 ```bash
 npx supabase secrets set \
   GEMINI_API_KEY=... \
   GEMINI_MODEL=gemini-3.8-flash \
-  BREVO_API_KEY=... \
-  BREVO_SENDER_EMAIL=verified-sender@yourdomain.com \
   APP_URL=https://YOUR-APP.vercel.app
+
+# then one mail provider:
+npx supabase secrets set SMTP_USER=... SMTP_PASSWORD=... MAIL_FROM=you@yourdomain.com
+#   or: RESEND_API_KEY=...   or: BREVO_API_KEY=... BREVO_SENDER_EMAIL=...
 
 npx supabase functions deploy process-document ask-document ask-documents send-invite
 ```
 
-| Secret | Purpose |
-|---|---|
-| `GEMINI_API_KEY` | Google AI Studio key |
-| `GEMINI_MODEL` | Flash model name. As of Dec 2026 `gemini-3.8-flash` is current; change it here, no redeploy of code needed beyond `secrets set` |
-| `BREVO_API_KEY` | Brevo API v3 key, used by `send-invite` |
-| `BREVO_SENDER_EMAIL` | Verified Brevo sender address |
-| `APP_URL` | Base URL used in invite links |
+`SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` are injected into Edge Functions automatically.
 
-`SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are injected into Edge Functions automatically.
-
-## 2. Run the app
+### 5. Run the client
 
 ```bash
-cp .env.example .env     # VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, VITE_APP_URL
+cd client
+# create .env with VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, VITE_APP_URL
 npm install
-npm run dev              # http://localhost:5173
+npm run dev        # http://localhost:5173
 ```
 
-The phone camera needs HTTPS, so test scanning on a deployed URL (or a tunnel).
+If the two `VITE_SUPABASE_*` values are missing, the app renders a "DocKy isn't configured yet" screen instead of crashing (`src/lib/supabase.js` → `src/main.jsx`).
 
-**Deploy:** import the repo into Vercel (framework: Vite). Set the three `VITE_*` variables. `vercel.json` already rewrites all routes to `index.html`. Netlify works too (`public/_redirects` is included).
+The phone camera needs HTTPS, so test scanning against a deployed URL or a tunnel.
 
-## 3. Demo accounts
+### 6. Deploy
 
-Password for all: `DocKy-Demo-2026!`
+- **Vercel**: import the repo with **Root Directory = `client`**, framework preset **Vite**, and set the three `VITE_*` variables. `client/vercel.json` already rewrites all routes to `index.html` and sets `Service-Worker-Allowed` plus cache headers for `sw.js`, `manifest.webmanifest`, and `/assets/*`.
+- **Netlify**: also supported. `client/public/_redirects` provides the SPA fallback.
+- Build output is `client/dist`.
 
-| Role | Email |
+---
+
+## Usage
+
+### Demo accounts
+
+Password for all seeded accounts: `DocKy-Demo-2026!`
+
+| Role | Email | Person |
+|---|---|---|
+| Admin | `admin@geco-demo.com` | Maria Santos |
+| Employee | `paolo@geco-demo.com` | Paolo Reyes |
+| Employee | `liza@geco-demo.com` | Liza Tan |
+| Reviewer | `ramon@geco-demo.com` | Ramon Cruz |
+
+Seeded: 8 documents in mixed statuses (one with 3 versions, `DOC-2026-00001`, and one received by email, `DOC-2026-00007`), plus shares, comments, and an audit trail.
+
+### The three-step demo
+
+Print `client/demo/print-this-invoice.pdf`, or use any real invoice.
+
+1. **Scan a paper invoice with a phone.** Sign in as Paolo on your phone, tap the green camera button, choose *Scan with camera*, and photograph the page. You'll see upload progress, then "AI is reading your document…" with a scan line over the photo.
+2. **OCR is searchable and AI tags it.** On the document page open *Details*: type, title, tags, vendor, dates, and total are already filled in. Go to *Documents* and search a word printed on the page (for the demo invoice, "Guimaras"). The card shows an underlined snippet from the page text. Try an index number too, or *Ask AI* → "What is the total?".
+3. **Restore a version, then show the audit log.** Open `DOC-2026-00001` → *Versions* → *Upload new version*, then on the older row click *Restore* and confirm. A new version appears at the top marked "Restored from v…". Open *Activity*: created, uploaded, AI reading, version uploaded, version restored, viewed. Sign in as Maria (Admin) → *Audit log* for the company-wide view.
+
+### Routes
+
+<details>
+<summary><b>Public and auth routes</b></summary>
+
+| Route | Page |
 |---|---|
-| Admin | admin@geco-demo.com (Maria Santos) |
-| Employee | paolo@geco-demo.com (Paolo Reyes) |
-| Employee | liza@geco-demo.com (Liza Tan) |
-| Reviewer | ramon@geco-demo.com (Reviewer, Ramon Cruz) |
+| `/` (signed out) | Landing page |
+| `/welcome` | Landing page (available even when signed in) |
+| `/login`, `/signup` | Auth (guest-only; signed-in users are redirected) |
+| `/verify-email` | Email confirmation step |
+| `/invite/:token` | Accept an invitation |
+| `/onboarding` | Create a company or request to join one |
+| `/no-company` | Redirects to `/onboarding` |
 
-Seeded: 8 documents in mixed statuses, one with 3 versions (DOC-2026-00001), one received by email (DOC-2026-00007), comments, shares and an audit trail.
+</details>
 
-## 4. The three-step demo
+<details>
+<summary><b>App routes</b> (<code>RequireAuth</code> → <code>RequireCompany</code> → <code>AppLayout</code>)</summary>
 
-Print `demo/print-this-invoice.pdf`, or use any real invoice.
+| Route | Page |
+|---|---|
+| `/` (index) | Dashboard: quick capture, recent documents, activity |
+| `/documents` | Search + filters |
+| `/documents/new` | Scan / upload |
+| `/documents/:id` | Detail: Details, Versions, Activity, Comments, Share, Ask tabs (lazy-loaded with the PDF renderer) |
+| `/review` | Review queue: approve / reject |
+| `/assistant` | Ask DocKy across all documents |
+| `/trash` | Soft-deleted documents (restore, or delete permanently) |
+| `/settings` | Profile, avatar, install the app, export everything |
+| `/admin/users` | Invite, roles, join requests, admin hand-over (**admin only**) |
+| `/admin/audit` | Company-wide audit log (**admin only**) |
 
-**Step 1: scan a paper invoice with a phone.** Log in as Paolo on your phone → the green camera button → *Scan with camera* → photograph the page. You'll see the upload progress, then “AI is reading your document…” with a scan line over your photo.
+Any unknown path redirects to `/`.
 
-**Step 2: OCR is searchable and AI tags it.** On the document page, open *Details*: AI has filled the type, title, tags, vendor, dates and total. Go to *Documents* and search for a word printed on the page (for the demo invoice, “Guimaras”). The card shows an underlined snippet from the page text. Try an index number too, or *Ask AI* → “What is the total?”.
+</details>
 
-**Step 3: restore an earlier version, then show the audit log.** Open DOC-2026-00001 (or your new document) → *Versions* → *Upload new version* (any image) → on the older row click *Restore* and confirm. A new version is added at the top, marked “Restored from v…”. Open *Activity*: created, uploaded, AI reading, version uploaded, version restored, viewed. Log in as Maria (Admin) and open *Audit log* for the company-wide view.
+### Roles and permissions
 
-## 5. Security checks you can run
+| | Admin | Employee | Reviewer |
+|---|---|---|---|
+| Own documents | full | full | full |
+| Documents shared with them | per permission | per permission (`view` / `edit`) | per permission |
+| Assigned for review | — | — | yes, including after the decision |
+| Unshared documents of others | company-wide | **not visible** | **not visible** |
+| Users, roles, invites, audit log | yes | no | no |
 
-- **Employee can't read another's unshared document.** Log in as Liza. DOC-2026-00003 and DOC-2026-00006 (Paolo's, not shared) don't appear in lists or search, and opening `/documents/<id>` shows “isn't available”. Via the API with Liza's token, `GET /rest/v1/documents?id=eq.<id>` returns `[]`, `document_versions` and `audit_logs` do too, and a signed URL can't be created for its storage path.
-- **Audit log is append-only.** `update`/`delete`/`truncate` on `audit_logs` is rejected by a trigger, even for privileged roles; clients have no insert privilege.
-- **Clients can't change status, ownership or deletion directly.** Column grants allow only title, type, tags, fields and summary; the rest goes through RPCs that check permissions.
-- **Keys:** only the anon key is in the browser. Gemini and Brevo keys exist only as Edge Function secrets.
-- **AI/OCR text is always rendered as plain text** (no `dangerouslySetInnerHTML`); search highlights are split into React nodes. All prompts treat document text as untrusted data.
+---
 
-## 6. Project structure
+## Configuration
 
+### Client environment (`client/.env`)
+
+```bash
+VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+VITE_SUPABASE_ANON_KEY=your-anon-key
+VITE_APP_URL=http://localhost:5173        # optional
+SUPABASE_SERVICE_ROLE_KEY=                # only for `npm run seed:files`; never commit
 ```
-supabase/
-  migrations/   0001 schema · 0002 helpers · 0003 triggers/audit · 0004 RPCs · 0005 RLS · 0006 storage · 0007 realtime
-  functions/    process-document · ask-document · ask-documents · send-invite · _shared
-  seed.sql  seed-files/  config.toml
-scripts/upload-seed-files.mjs
-demo/print-this-invoice.pdf
-src/
-  lib/          supabase client, api (upload pipeline), files, audit, export, formatters
-  hooks/        auth, members, notifications (Realtime)
-  components/   ui primitives, IndexCard, layout, preview, timeline, detail/* tabs
-  pages/        auth/*, Dashboard, Documents, NewDocument, DocumentDetail, Review, Assistant, Trash, admin/*, Settings
-```
 
-## 7. Notes and deliberate choices
+| Variable | Required | Purpose |
+|---|---|---|
+| `VITE_SUPABASE_URL` | yes | Supabase project URL |
+| `VITE_SUPABASE_ANON_KEY` | yes | Public anon key (RLS does the rest) |
+| `VITE_APP_URL` | no | Canonical app URL; falls back to `window.location.origin`. Used for invite/redirect links |
+| `SUPABASE_SERVICE_ROLE_KEY` | only for `npm run seed:files` | Local script only, never shipped to the browser |
 
-- **First admin for a new company:** the seed creates one. For another company, insert a `companies` row, sign up the person, then set their `profiles.company_id` and `role = 'admin'` in the SQL editor.
-- **Restore** appends a new version pointing at the older file; the restored version's text becomes the document's searchable text. Type, tags and fields stay as last saved (edit them if the old version differs).
-- **OCR text on versions** is written once by `process-document` using the service role (clients can never update versions). Everything else about versions is immutable.
-- **Trash:** items older than 30 days drop out of the Trash view and can't be restored. Add a `pg_cron` purge if you want files deleted too.
-- **Reviewers** see documents they own, that are shared with them, or that were assigned to them (including after the decision, so they can reference their review).
-- **Dependencies beyond the listed stack:** only `@hookform/resolvers` (the standard bridge between react-hook-form and zod). Icons are drawn in-house.
-- **Fonts:** Atkinson Hyperlegible Next and Mono from Google Fonts. Dark mode follows the system setting.
+Create `client/.env` manually with the keys above.
 
-## 8. Landing page
+`.env`, `.env.local`, `node_modules`, `dist`, `supabase/.temp`, and `supabase/.branches` are gitignored.
 
-Logged-out visitors to `/` see the landing page (also available at `/welcome`, even when signed in). It lives in `src/pages/landing/` and adds no dependencies:
+### Edge Function secrets
 
-- `scroll.js` is one scroll loop that writes progress to CSS variables (pinned scenes, parallax, drift), adds inertial wheel smoothing on desktop, and exposes `scrollTo` for the nav. Touch devices keep native momentum scrolling; `prefers-reduced-motion` turns off smoothing, parallax and looping animation.
-- `Story.jsx` and `Roles.jsx` are pinned scenes driven entirely by `--p` through CSS `calc()`, so scrolling causes no React re-renders.
-- `SearchDemo.jsx`, `History.jsx` and `Assistant.jsx` are interactive mock-ups with sample data, not live queries.
+| Secret | Purpose |
+|---|---|
+| `GEMINI_API_KEY` | Google AI Studio key. Without it, functions return `500 GEMINI_API_KEY is not set on the server` |
+| `GEMINI_MODEL` | Model name, default `gemini-3.8-flash`. Change it with `secrets set`; no code change needed |
+| `MAIL_PROVIDER` | Optional: `smtp` \| `resend` \| `brevo`. Auto-detected from whichever secrets are present |
+| `MAIL_FROM`, `MAIL_FROM_NAME` | Sender address and display name (default name: `DocKy`) |
+| `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_HOST`, `SMTP_PORT` | SMTP path. Host defaults to `smtp.gmail.com`, port to `465`. Edge Functions block ports 25 and 587, so use implicit TLS |
+| `RESEND_API_KEY` | Resend path |
+| `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` | Brevo path |
+| `APP_URL` | Base URL used in invitation links (trailing slash stripped) |
 
-## 9. JavaScript, not TypeScript
+### Build and UI configuration
 
-The whole project is plain JavaScript: React files are `.jsx`, everything else `.js`. The `@/` import alias is set in `vite.config.js` and `jsconfig.json` (so VS Code autocompletes it). Edge Functions are `index.js` files; `supabase/config.toml` points each function at its `index.js` entrypoint, and their shared imports use explicit `.js` extensions because Deno requires them.
+- `client/vite.config.js`: PWA manifest (name, icons, theme colours, shortcuts), Workbox `globPatterns`, `navigateFallback`, runtime caching rules, and the `@` alias.
+- `client/tailwind.config.js`: design tokens (the palette uses names like `ink`, `steel`, `card`, `rule`, `margin`).
+- `client/supabase/config.toml`: one entry per function with `verify_jwt = true` and an explicit `index.js` entrypoint. Deno requires explicit `.js` extensions on the `_shared/` imports.
+- Fonts: Atkinson Hyperlegible Next and Atkinson Hyperlegible Mono from Google Fonts. Dark mode follows the system setting.
 
-- `npm run build` runs `vite build` (no type-check step any more).
-- `npm run format` runs Prettier (`.prettierrc` included).
-- Dropped: `typescript`, `@types/*`, `tsconfig.json`, and the type-only files.
+---
+
+## Data model
+
+Tables (all with RLS enabled, in `0005_rls.sql`):
+
+| Table | Notes |
+|---|---|
+| `companies` | Multi-tenant root |
+| `profiles` | 1:1 with `auth.users`; `role` enum `admin \| employee \| reviewer`; created by the `handle_new_user` trigger |
+| `invitations` | Status `pending \| accepted \| revoked \| expired` |
+| `documents` | `index_no` (`DOC-YYYY-NNNNN`, permanent, from a sequence), `status` (`draft \| pending \| approved \| rejected`), `source` (`upload \| scan \| email`), `processing_status` (`queued \| processing \| done \| failed`), GIN-indexed `search_vector`, `deleted_at` for Trash |
+| `document_versions` | Immutable; `version_no` assigned by trigger; OCR text written once by `process-document` using the service role |
+| `document_shares` | `(document_id, user_id)` PK, permission `view \| edit` |
+| `comments` | Per-document thread |
+| `notifications` | Added to the `supabase_realtime` publication (`0007`) |
+| `audit_logs` | `bigint identity` PK; insert-only, with `update`/`delete`/`truncate` rejected by trigger |
+
+**Helper functions** (`0002_helpers.sql`): `auth_company_id()`, `auth_role()`, `can_view_document()`, `can_edit_document()`, `can_manage_document()`, `storage_doc_id()`, `write_audit()`, `notify()`, `display_name()`, `doc_label()`.
+
+**RPCs** (`0004_rpcs.sql`, `SECURITY INVOKER` so the caller's RLS applies): `search_documents`, `restore_version`, `submit_for_review`, `review_document`, `soft_delete_document`, `restore_from_trash`, `log_document_view`, `log_document_download`, `get_invitation`, `accept_invitation`, `admin_set_role`, `revoke_invitation`.
+
+**Storage** (`0006_storage.sql`): private bucket `documents`, 10 MB limit, MIME types restricted to `application/pdf`, `image/jpeg`, and `image/png`. Object path `{company_id}/{document_id}/v{n}-{uuid}.{ext}`. Select and insert policies only, with no update or delete, so stored files are immutable like versions.
+
+---
+
+## Edge Functions
+
+All four require a valid user JWT (`verify_jwt = true`).
+
+| Function | Input | Behaviour |
+|---|---|---|
+| `process-document` | `document_id`, `version_id` | Downloads the file, sends it to Gemini with a JSON response schema, writes OCR text + type + title + summary + tags + fields, sets `processing_status`, and writes audit entries |
+| `ask-document` | `document_id`, `question` | Grounded single-document Q&A. `404` if not viewable, `409` if there is no OCR text yet (with a "retry AI processing" hint when processing failed) |
+| `ask-documents` | `question`, optional `conversation_id` | Keyword-normalises the question (stopwords stripped, max 8 terms joined with `or`), short-circuits greetings and thanks, retrieves via full-text search under the caller's RLS, answers with inline `[DOC-YYYY-NNNNN]` citations, and uses the last 4 conversation turns for reference resolution only |
+| `send-invite` | email, role | Creates the invitation and emails a branded HTML link. Reports a clear error when no mail provider is configured |
+
+Shared modules in `client/supabase/functions/_shared/`: `http.js` (`serve`, `json`, `HttpError`, validators), `supabase.js` (`getContext` returns both a user-scoped and a service-role client, plus `getProfile`), `gemini.js` (REST client, `INJECTION_GUARD`, `safeText`, `documentBlock`), and `mail.js` (provider-agnostic sender).
+
+---
+
+## PWA
+
+- `registerType: 'prompt'`: a new deployment downloads in the background and waits for the user to tap **Reload**. It is never swapped in while someone is editing.
+- Update checks run hourly while the app is open and again on `visibilitychange`.
+- A persistent "You're offline" toast appears when the connection drops, and "Back online" on reconnect.
+- **Cached:** the app shell (`js, css, html, ico, png, svg, jpeg, woff2`), the PDF worker (`CacheFirst`), Google Fonts, and DiceBear avatars (deterministic per seed, cached 30 days).
+- **Never cached:** anything on `*.supabase.co`. Database, auth, storage signed URLs, and Edge Functions are `NetworkOnly`.
+- **Install:** `beforeinstallprompt` is captured before React mounts (`src/pwa/install.js`) and surfaced through an install modal, an install card in Settings, and the desktop app icon. iOS never fires the event, so iOS users get Share → Add to Home Screen instructions.
+
+---
+
+## Security model
+
+- **RLS on every table.** Visibility is decided in Postgres, so an unviewable document is indistinguishable from a missing one, including in Edge Functions, which query with the caller's JWT.
+- **Column-level grants.** Clients can update only title, type, tags, fields, and summary. Status, ownership, and deletion changes must go through RPCs that check permissions.
+- **Append-only audit log.** A trigger rejects `update`/`delete`/`truncate` on `audit_logs`, even for privileged roles, and clients have no insert privilege.
+- **Private storage.** Files are only reachable through 60-second signed URLs, and creating one requires `can_view_document` on the path's document ID.
+- **Key hygiene.** Only the anon key reaches the browser. `GEMINI_API_KEY`, mail credentials, and the service-role key live exclusively in Edge Function secrets or the local seed script.
+- **Prompt-injection defence.** Every system instruction appends `INJECTION_GUARD`. Untrusted document text and questions pass through `safeText()` so they cannot open or close the `<document>` / `<conversation>` tags, and conversation history is explicitly "not a source of facts".
+- **No HTML injection.** AI/OCR output is always rendered as plain text (no `dangerouslySetInnerHTML`), and search highlights are split into React nodes.
+- **Trash retention.** Items older than 30 days drop out of the Trash view and can no longer be restored. Add a `pg_cron` purge if you want the stored files removed too.
+
+You can verify several of these by hand. See §5 "Security checks you can run" in `client/README.md`.
+
+---
+
+## Development scripts
+
+Run from `client/`:
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Vite dev server on `http://localhost:5173` |
+| `npm run build` | Production build to `dist/` (no type-check step, since the project is plain JavaScript) |
+| `npm run preview` | Serve the production build locally |
+| `npm run seed:files` | Upload `supabase/seed-files/` to the Storage bucket (needs `SUPABASE_SERVICE_ROLE_KEY`) |
+| `npm run format` | Prettier over `src/**/*.{js,jsx,css}` and `supabase/functions/**/*.js` |
+
+ESLint is configured (`eslint.config.js`) but has no npm script, and `eslint`, `@eslint/js`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, and `globals` are **not** listed in `package.json`. Install them before `npx eslint src` will run.
+
+There is currently **no test suite** and no CI configuration in the repository.
