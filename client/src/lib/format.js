@@ -112,6 +112,8 @@ export function describeAction(action, details = {}) {
       return `commented: “${d.excerpt ?? ''}”`;
     case 'ai.extracted':
       return `ran AI reading on version ${d.version_no}${d.doc_type ? `, classified as ${typeLabel(d.doc_type).toLowerCase()}` : ''}`;
+    case 'ai.rejected':
+      return `rejected version ${d.version_no}${d.reason ? `: ${d.reason}` : ''}`;
     case 'user.invited':
       return `invited ${d.email} as ${d.role}`;
     case 'user.invite_revoked':
@@ -146,6 +148,7 @@ export const AUDIT_ACTIONS = [
   'document.restored_from_trash',
   'comment.added',
   'ai.extracted',
+  'ai.rejected',
   'company.created',
   'company.admin_transferred',
   'user.join_requested',
@@ -170,6 +173,7 @@ export const ACTION_LABELS = {
   'document.restored_from_trash': 'Restored from Trash',
   'comment.added': 'Comment added',
   'ai.extracted': 'AI reading',
+  'ai.rejected': 'Rejected by AI',
   'user.invited': 'User invited',
   'user.invite_revoked': 'Invitation revoked',
   'company.created': 'Company created',

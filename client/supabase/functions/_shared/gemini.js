@@ -13,9 +13,12 @@ export async function generate(opts) {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: opts.system }] },
         contents: [{ role: 'user', parts: opts.parts }],
-        generationConfig: opts.schema
-          ? { responseMimeType: 'application/json', responseSchema: opts.schema }
-          : { responseMimeType: 'text/plain' },
+        generationConfig: {
+          ...(opts.schema
+            ? { responseMimeType: 'application/json', responseSchema: opts.schema }
+            : { responseMimeType: 'text/plain' }),
+          ...(opts.maxOutputTokens ? { maxOutputTokens: opts.maxOutputTokens } : {}),
+        },
       }),
     },
   );

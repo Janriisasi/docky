@@ -140,6 +140,11 @@ export default function DocumentDetail() {
           <TypeLabel type={doc.doc_type} />
           <StatusBadge status={doc.status} />
           <ProcessingBadge status={doc.processing_status} />
+          {doc.needs_review && doc.processing_status !== 'rejected' && (
+            <span className="inline-flex items-center gap-1 rounded-sm border border-warn/40 px-2 py-0.5 text-[13px] font-bold text-warn">
+              Needs review
+            </span>
+          )}
           {doc.deleted_at && <span className="text-[13px] font-bold text-bad">In Trash</span>}
         </div>
         <div className="mt-2 flex flex-wrap items-start justify-between gap-4">
@@ -161,6 +166,23 @@ export default function DocumentDetail() {
           Added by {doc.owner?.full_name || doc.owner?.email} on {fmtDate(doc.created_at)}
         </p>
       </header>
+
+      {doc.processing_status === 'rejected' && (
+        <div
+          className="card-edge mb-6 flex flex-wrap items-center justify-between gap-3 border-l-[3px] border-l-bad p-4"
+          role="alert"
+        >
+          <div className="min-w-0 flex-1">
+            <p className="font-bold text-bad">This file was not accepted as a readable document</p>
+            {doc.rejection_reason && <p className="mt-1 text-[15px] text-steel">{doc.rejection_reason}</p>}
+          </div>
+          {canManage && !doc.deleted_at && (
+            <Button variant="danger" size="sm" icon="trash" onClick={() => setConfirmDelete(true)}>
+              Delete
+            </Button>
+          )}
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-start">
         {/* Preview sits on a "light table" so pale scans stay legible in dark mode too */}

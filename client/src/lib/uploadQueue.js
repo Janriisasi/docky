@@ -2,7 +2,7 @@
 // and coming back keeps in-flight progress, index numbers, and Retry buttons.
 import { useSyncExternalStore } from 'react';
 import { supabase } from './supabase';
-import { callFunction, captureFile } from './api';
+import { callFunction, captureFile, UploadRejectedError } from './api';
 
 const CONCURRENCY = 3;
 
@@ -81,7 +81,16 @@ async function processItem(item) {
 
     invalidateLists();
 
-    if (res.aiError) {
+    if (res.rejected) {
+      updateItem(item.id, {
+        stage: 'rejected',
+        documentId: res.documentId,
+        versionId: res.versionId,
+        indexNo: res.indexNo,
+        error: res.rejectionReason,
+        errorKind: 'rejected',
+      });
+    } else if (res.aiError) {
       updateItem(item.id, {
         stage: 'error',
         documentId: res.documentId,
@@ -99,6 +108,14 @@ async function processItem(item) {
       });
     }
   } catch (e) {
+    if (e instanceof UploadRejectedError) {
+      updateItem(item.id, {
+        stage: 'rejected',
+        error: e.message,
+        errorKind: 'rejected',
+      });
+      return;
+    }
     updateItem(item.id, {
       stage: 'error',
       error: e.message || 'Upload failed',
@@ -154,10 +171,32 @@ export function retryItem(id, queryClient) {
   pumpQueue();
 }
 
+export function replaceItem(id, file, queryClient) {
+  if (!file) return;
+  if (queryClient) qc = queryClient;
+  const target = state.items.find((it) => it.id === id);
+  if (!target || activeIds.has(id)) return;
+  if (target.previewUrl) URL.revokeObjectURL(target.previewUrl);
+  updateItem(id, {
+    file,
+    name: file.name || 'scan',
+    size: file.size,
+    previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : null,
+    stage: 'queued',
+    pct: 0,
+    documentId: null,
+    versionId: null,
+    indexNo: null,
+    error: null,
+    errorKind: null,
+  });
+  pumpQueue();
+}
+
 export function clearFinished() {
   const kept = [];
   for (const it of state.items) {
-    if (it.stage === 'done') {
+    if (it.stage === 'done' || it.stage === 'rejected') {
       if (it.previewUrl) URL.revokeObjectURL(it.previewUrl);
     } else {
       kept.push(it);

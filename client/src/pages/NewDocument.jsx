@@ -6,6 +6,7 @@ import { useMe } from '@/hooks/useAuth';
 import { ACCEPT, MAX_BYTES, validateFile } from '@/lib/files';
 import { fmtBytes } from '@/lib/format';
 import { imagesToPdf } from '@/lib/pdf';
+import { checkImageQuality } from '@/lib/uploadChecks';
 import {
   addStagedPages,
   clearFinished,
@@ -13,6 +14,7 @@ import {
   enqueueFiles,
   moveStagedPage,
   removeStagedPage,
+  replaceItem,
   retryItem,
   setStagedPdfName,
   useUploadQueue,
@@ -23,9 +25,11 @@ import { Button, IndexNo, Input, PageHeader, Spinner, cx } from '@/components/ui
 const STAGE_LABEL = {
   queued: 'Waiting in queue…',
   preparing: 'Preparing…',
+  checking: 'Checking photo…',
   uploading: 'Uploading…',
   reading: 'AI is reading…',
   done: 'Filed',
+  rejected: 'Not accepted',
   error: 'Failed',
 };
 
@@ -39,6 +43,9 @@ export default function NewDocument() {
   const fileInput = useRef(null);
   const pageScanInput = useRef(null);
   const pageFileInput = useRef(null);
+  const replaceScanInput = useRef(null);
+  const replaceFileInput = useRef(null);
+  const replaceTargetId = useRef(null);
 
   const [scanMode, setScanMode] = useState('single'); // 'single' | 'pages'
   const [dragging, setDragging] = useState(false);
@@ -55,7 +62,7 @@ export default function NewDocument() {
     });
 
   // Multi-page paper scan helpers
-  const addPages = (fileList) => {
+  const addPages = async (fileList) => {
     setPageError(null);
     const files = Array.from(fileList || []).filter(Boolean);
     if (!files.length) return;
@@ -68,6 +75,11 @@ export default function NewDocument() {
       const err = validateFile(f);
       if (err) {
         setPageError(`${f.name}: ${err}`);
+        continue;
+      }
+      const l1 = await checkImageQuality(f);
+      if (!l1.ok) {
+        setPageError(`${f.name}: ${l1.message}`);
         continue;
       }
       valid.push({
@@ -120,8 +132,9 @@ export default function NewDocument() {
 
   const mode = params.get('mode');
   const doneCount = items.filter((it) => it.stage === 'done').length;
+  const rejectedCount = items.filter((it) => it.stage === 'rejected').length;
   const activeCount = items.filter((it) =>
-    ['queued', 'preparing', 'uploading', 'reading'].includes(it.stage),
+    ['queued', 'preparing', 'checking', 'uploading', 'reading'].includes(it.stage),
   ).length;
 
   return (
@@ -365,17 +378,43 @@ export default function NewDocument() {
           e.target.value = '';
         }}
       />
+      <input
+        ref={replaceScanInput}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f && replaceTargetId.current) replaceItem(replaceTargetId.current, f, qc);
+          replaceTargetId.current = null;
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={replaceFileInput}
+        type="file"
+        accept={ACCEPT}
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f && replaceTargetId.current) replaceItem(replaceTargetId.current, f, qc);
+          replaceTargetId.current = null;
+          e.target.value = '';
+        }}
+      />
 
       {/* Per-file progress list */}
       {items.length > 0 && (
         <section className="mt-6" aria-label="Upload and extraction progress">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-extrabold">
-              Filing queue ({doneCount} of {items.length} done
+              Filing queue ({doneCount} added
+              {rejectedCount > 0 ? `, ${rejectedCount} not accepted` : ''}
               {activeCount > 0 ? ` · ${activeCount} active` : ''})
             </h2>
             <div className="flex items-center gap-2">
-              {doneCount > 0 && (
+              {(doneCount > 0 || rejectedCount > 0) && (
                 <Button size="sm" variant="ghost" onClick={clearFinished}>
                   Clear finished
                 </Button>
@@ -390,7 +429,7 @@ export default function NewDocument() {
 
           <ul className="card-edge divide-y divide-rule overflow-hidden">
             {items.map((item) => {
-              const isWorking = ['preparing', 'uploading', 'reading'].includes(item.stage);
+              const isWorking = ['preparing', 'checking', 'uploading', 'reading'].includes(item.stage);
               const progressPct =
                 item.stage === 'done'
                   ? 100
@@ -398,9 +437,11 @@ export default function NewDocument() {
                     ? 100
                     : item.stage === 'uploading'
                       ? item.pct
-                      : item.stage === 'preparing'
-                        ? 5
-                        : 0;
+                      : item.stage === 'checking'
+                        ? 20
+                        : item.stage === 'preparing'
+                          ? 5
+                          : 0;
 
               return (
                 <li key={item.id} className="p-3.5 sm:px-4">
@@ -425,6 +466,10 @@ export default function NewDocument() {
                           <span className="inline-flex items-center gap-1 font-bold text-ok">
                             <Icon name="check" size={15} /> {STAGE_LABEL.done}
                           </span>
+                        ) : item.stage === 'rejected' ? (
+                          <span className="inline-flex items-center gap-1 text-bad" role="alert">
+                            <Icon name="alert" size={15} /> {item.error}
+                          </span>
                         ) : item.stage === 'error' ? (
                           <span className="inline-flex items-center gap-1 text-bad" role="alert">
                             <Icon name="alert" size={15} /> {item.error}
@@ -443,19 +488,32 @@ export default function NewDocument() {
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">
+                      {item.stage === 'rejected' && (
+                        <Button
+                          size="sm"
+                          icon={item.source === 'scan' ? 'camera' : 'upload'}
+                          onClick={() => {
+                            replaceTargetId.current = item.id;
+                            (item.source === 'scan' ? replaceScanInput : replaceFileInput).current?.click();
+                          }}
+                        >
+                          {item.source === 'scan' ? 'Retake' : 'Choose another'}
+                        </Button>
+                      )}
                       {item.stage === 'error' && (
                         <Button size="sm" icon="refresh" onClick={() => retryItem(item.id, qc)}>
                           Retry
                         </Button>
                       )}
-                      {item.documentId && (item.stage === 'done' || item.errorKind === 'ai') && (
-                        <Link
-                          to={`/documents/${item.documentId}`}
-                          className="inline-flex h-8 items-center rounded border border-rule bg-card px-3 text-sm font-medium text-ink hover:border-steel/60"
-                        >
-                          Open
-                        </Link>
-                      )}
+                      {item.documentId &&
+                        (item.stage === 'done' || item.stage === 'rejected' || item.errorKind === 'ai') && (
+                          <Link
+                            to={`/documents/${item.documentId}`}
+                            className="inline-flex h-8 items-center rounded border border-rule bg-card px-3 text-sm font-medium text-ink hover:border-steel/60"
+                          >
+                            Open
+                          </Link>
+                        )}
                     </div>
                   </div>
 

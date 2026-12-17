@@ -59,7 +59,8 @@ serve(async (req, body) => {
       .from('documents')
       .select(FIELDS)
       .in(column, values)
-      .is('deleted_at', null);
+      .is('deleted_at', null)
+      .neq('processing_status', 'rejected');
     if (error) throw new Error(error.message);
     return data ?? [];
   };
@@ -112,7 +113,8 @@ serve(async (req, body) => {
     const { count } = await ctx.userClient
       .from('documents')
       .select('id', { count: 'exact', head: true })
-      .is('deleted_at', null);
+      .is('deleted_at', null)
+      .neq('processing_status', 'rejected');
     return json({
       answer: count
         ? "I couldn't find a document that matches this question. Try a word that appears on the page, such as a vendor name, an item or an index number."

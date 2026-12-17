@@ -13,10 +13,17 @@ const DOC_TYPES = [
   'id_document',
   'other',
 ];
+const LEGIBILITY = ['clear', 'partial', 'poor'];
 const nullableString = { type: 'STRING', nullable: true };
 const SCHEMA = {
   type: 'OBJECT',
   properties: {
+    is_document: { type: 'BOOLEAN' },
+    legibility: { type: 'STRING', enum: LEGIBILITY },
+    rejection_reason: {
+      ...nullableString,
+      description: 'Short reason when is_document is false or legibility is poor; null otherwise',
+    },
     ocr_text: { type: 'STRING', description: 'Full text of the document, in reading order' },
     doc_type: { type: 'STRING', enum: DOC_TYPES },
     title: { type: 'STRING', description: 'Short descriptive title, max 80 characters' },
@@ -36,11 +43,26 @@ const SCHEMA = {
       required: ['vendor', 'customer', 'document_number', 'date', 'due_date', 'total_amount', 'currency'],
     },
   },
-  required: ['ocr_text', 'doc_type', 'title', 'summary', 'tags', 'fields'],
-  propertyOrdering: ['ocr_text', 'doc_type', 'title', 'summary', 'tags', 'fields'],
+  required: ['is_document', 'legibility', 'rejection_reason', 'ocr_text', 'doc_type', 'title', 'summary', 'tags', 'fields'],
+  propertyOrdering: [
+    'is_document',
+    'legibility',
+    'rejection_reason',
+    'ocr_text',
+    'doc_type',
+    'title',
+    'summary',
+    'tags',
+    'fields',
+  ],
 };
 const SYSTEM = `You are the document reader for DocKy, a company document management system.
 Read the attached document image or PDF and return JSON matching the schema.
+- A document is a page or card meant to be read: invoice, receipt, form, letter, contract, report, memo, ID card, handwritten note, or a screenshot of any of these.
+- Photos of rooms, buildings, people, scenery, objects, food, pets, selfies, memes, and blank surfaces are not documents.
+- Answer is_document: false only when it is clearly not a document. When unsure, answer true. Avoid rejecting real documents.
+- legibility is "clear" when text is sharp and readable, "partial" when some text is hard to read, and "poor" when key text such as numbers, names, or totals cannot be read with confidence. Never guess unreadable text.
+- If is_document is false or legibility is "poor", set rejection_reason to one short sentence explaining why, leave ocr_text empty, and set title/summary/fields to null and tags to [].
 - ocr_text: transcribe all visible text faithfully, preserving line breaks. Do not summarise here.
 - doc_type: pick the single best category from the enum; use "other" if none fits.
 - title: short and specific, e.g. "Acme Supplies invoice INV-1042".
@@ -153,12 +175,52 @@ serve(async (req, body) => {
     } catch {
       throw new Error('The AI response was not valid JSON');
     }
+    const isDocument = Boolean(parsed.is_document);
+    const legibility = LEGIBILITY.includes(parsed.legibility) ? parsed.legibility : 'poor';
+    if (!isDocument || legibility === 'poor') {
+      const baseMsg = !isDocument
+        ? "This doesn't look like a document. Photograph a page, invoice, receipt, or form."
+        : 'This photo looks blurry. Hold the phone steady, tap to focus, and retake it.';
+      const aiDetail =
+        typeof parsed.rejection_reason === 'string' && parsed.rejection_reason.trim()
+          ? parsed.rejection_reason.trim().slice(0, 200)
+          : '';
+      const rejectionReason = aiDetail ? `${baseMsg} (${aiDetail})` : baseMsg;
+      const { error: rejErr } = await ctx.adminClient
+        .from('documents')
+        .update({
+          processing_status: 'rejected',
+          processing_error: null,
+          rejection_reason: rejectionReason.slice(0, 500),
+        })
+        .eq('id', documentId);
+      if (rejErr) throw new Error(rejErr.message);
+      await ctx.adminClient.from('audit_logs').insert({
+        company_id: doc.company_id,
+        actor_id: ctx.user.id,
+        action: 'ai.rejected',
+        document_id: documentId,
+        version_id: versionId,
+        details: {
+          version_no: version.version_no,
+          is_document: isDocument,
+          legibility,
+          reason: rejectionReason.slice(0, 300),
+        },
+      });
+      return json({ ok: true, rejected: true, reason: rejectionReason });
+    }
     const r = clean(parsed);
     // 4. Save to the version (immutable for clients; service role writes OCR once).
     await ctx.adminClient.from('document_versions').update({ ocr_text: r.ocr_text }).eq('id', versionId);
     // Only update the document's live fields if this is still the current version.
     const isCurrent = doc.current_version_id === versionId;
-    const update = { processing_status: 'done', processing_error: null };
+    const update = {
+      processing_status: 'done',
+      processing_error: null,
+      rejection_reason: null,
+      ...(legibility === 'partial' ? { needs_review: true } : {}),
+    };
     if (isCurrent) {
       Object.assign(update, {
         ocr_text: r.ocr_text,

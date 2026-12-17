@@ -254,8 +254,9 @@ export function ProcessingBadge({ status }) {
     queued: ["Waiting for AI", "text-steel"],
     processing: ["AI is reading", "text-cabinet"],
     failed: ["AI reading failed", "text-bad"],
+    rejected: ["Not accepted", "text-bad"],
   };
-  const [label, color] = map[status];
+  const [label, color] = map[status] ?? ["Unknown", "text-steel"];
   return (
     <span
       className={cx(
@@ -266,7 +267,10 @@ export function ProcessingBadge({ status }) {
       {status === "processing" ? (
         <Spinner size={12} />
       ) : (
-        <Icon name={status === "failed" ? "alert" : "clock"} size={14} />
+        <Icon
+          name={status === "failed" || status === "rejected" ? "alert" : "clock"}
+          size={14}
+        />
       )}
       {label}
     </span>

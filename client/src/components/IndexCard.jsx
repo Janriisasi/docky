@@ -60,6 +60,10 @@ export function IndexCard({ doc, className, style }) {
           </span>
           {doc.processing_status !== 'done' ? (
             <ProcessingBadge status={doc.processing_status} />
+          ) : doc.needs_review ? (
+            <span className="inline-flex items-center gap-1 rounded-sm border border-warn/40 px-2 py-0.5 text-[13px] font-bold text-warn">
+              Needs review
+            </span>
           ) : (
             <StatusBadge status={doc.status} />
           )}

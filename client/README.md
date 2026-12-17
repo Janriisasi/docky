@@ -76,6 +76,10 @@ A duck stays afloat however muddy or choppy the water gets, and it keeps paddlin
 **Capture**
 - Scan with the phone camera (`capture="environment"`), upload a file, or record a document received by email.
 - Accepted types: PDF, JPG, PNG. Hard limit 10 MB. Phone photos are compressed in the browser (`browser-image-compression`, max 2 MB / 2400 px) before upload.
+- Three-layer quality & document gate:
+  1. **Browser check (`src/lib/uploadChecks.js`):** runs on JPG/PNG images before compression and upload. Rejects photos that are too small (shorter side under 600 px), too dark or flat, or blurry (4×4 tiled Laplacian variance, top-quarter average), with a per-file **Retake / Choose another** action. PDFs skip this layer.
+  2. **Pre-upload AI check (`check-upload`):** sends the compressed image (max 3 MB) to Gemini before any document row, index number, or storage object is created. Rejects non-documents (rooms, selfies, blank walls, etc.) and illegible photos. Partial legibility is accepted and flagged **Needs review**.
+  3. **Backstop in `process-document`:** covers PDFs and anything else that reaches extraction. Non-documents or illegible files are marked `rejected` with a reason, excluded from search, document lists, and Ask DocKy, and logged as `ai.rejected` in the audit log.
 - Real upload progress (direct Storage REST + XHR, because `supabase-js` has no progress callback) and an on-screen "AI is reading your document" stage.
 
 **AI reading (`process-document`)**

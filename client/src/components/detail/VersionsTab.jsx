@@ -9,9 +9,11 @@ import { Icon } from '../Icon';
 import { Button, EmptyState, ErrorState, Modal, Skeleton, cx } from '../ui';
 const STAGE_TEXT = {
   preparing: 'Preparing…',
+  checking: 'Checking photo…',
   uploading: 'Uploading…',
   reading: 'AI is reading the new version…',
   done: 'Done',
+  rejected: 'Not accepted',
 };
 export function VersionsTab({ doc, me, canEdit, onPreview, previewId }) {
   const qc = useQueryClient();
@@ -50,9 +52,13 @@ export function VersionsTab({ doc, me, canEdit, onPreview, previewId }) {
         onStage: setStage,
         onProgress: setPct,
       });
-      res.aiError
-        ? toast.warning(`New version saved, but AI reading failed: ${res.aiError}`, { duration: 15000 })
-        : toast.success('New version added');
+      if (res.rejected) {
+        toast.error(res.rejectionReason || 'This file was not accepted as a readable document.');
+      } else if (res.aiError) {
+        toast.warning(`New version saved, but AI reading failed: ${res.aiError}`, { duration: 15000 });
+      } else {
+        toast.success('New version added');
+      }
     } catch (e) {
       toast.error(e.message);
     } finally {

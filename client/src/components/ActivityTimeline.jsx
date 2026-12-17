@@ -18,6 +18,7 @@ const ICON = {
   'document.restored_from_trash': 'restore',
   'comment.added': 'comment',
   'ai.extracted': 'files',
+  'ai.rejected': 'alert',
   'user.invited': 'mail',
   'user.invite_revoked': 'mail',
   'user.joined': 'users',
@@ -29,6 +30,7 @@ const EMPHASIS = {
   'document.rejected': 'text-bad',
   'document.deleted': 'text-bad',
   'ai.extracted': 'text-cabinet',
+  'ai.rejected': 'text-bad',
 };
 /** A ledger: day headings, then one ruled line per event. Times are real timestamps. */
 export function ActivityTimeline({ rows, showDocument = false, compact = false }) {

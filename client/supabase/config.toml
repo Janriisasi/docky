@@ -4,6 +4,9 @@ project_id = "docky"
 [functions.process-document]
 verify_jwt = true
 entrypoint = "./functions/process-document/index.js"
+[functions.check-upload]
+verify_jwt = true
+entrypoint = "./functions/check-upload/index.js"
 [functions.ask-document]
 verify_jwt = true
 entrypoint = "./functions/ask-document/index.js"

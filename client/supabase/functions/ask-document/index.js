@@ -19,6 +19,7 @@ serve(async (req, body) => {
     .select('id, index_no, title, doc_type, fields, ocr_text, processing_status')
     .eq('id', documentId)
     .is('deleted_at', null)
+    .neq('processing_status', 'rejected')
     .maybeSingle();
   if (!doc) throw new HttpError(404, 'Document not found');
   if (!doc.ocr_text) {
