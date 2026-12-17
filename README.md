@@ -23,7 +23,6 @@
   <a href="#installation--setup">Setup</a> ·
   <a href="#usage">Usage</a> ·
   <a href="#security-model">Security</a> ·
-  <a href="#faq--troubleshooting">FAQ</a>
 </p>
 
 ---
