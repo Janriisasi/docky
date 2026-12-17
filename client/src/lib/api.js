@@ -28,16 +28,19 @@ export async function captureFile(opts) {
   const file = await prepareFile(opts.file);
   if (file.size > 10 * 1024 * 1024) throw new Error('This file is still over 10 MB after compression.');
   let documentId = opts.documentId;
+  let indexNo = opts.indexNo ?? null;
   let createdHere = false;
   if (!documentId) {
     const { data, error } = await supabase
       .from('documents')
       .insert({ company_id: opts.companyId, owner_id: opts.userId, source: opts.source })
-      .select('id')
+      .select('id, index_no')
       .single();
     if (error) throw rpcError(error);
     documentId = data.id;
+    indexNo = data.index_no;
     createdHere = true;
+    opts.onCreated?.({ documentId, indexNo });
   }
   try {
     opts.onStage('uploading');
@@ -64,7 +67,7 @@ export async function captureFile(opts) {
       aiError = e.message; // file is safe; the detail page offers Retry
     }
     opts.onStage('done');
-    return { documentId: documentId, versionId: version.id, aiError };
+    return { documentId, indexNo, versionId: version.id, aiError };
   } catch (e) {
     // Don't leave an empty, file-less document behind.
     if (createdHere) await supabase.rpc('soft_delete_document', { p_document_id: documentId });
