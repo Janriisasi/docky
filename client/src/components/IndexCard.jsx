@@ -58,15 +58,22 @@ export function IndexCard({ doc, className, style }) {
             {doc.owner_name && <span className="mr-3">{doc.owner_name}</span>}
             {fmtDate(doc.created_at)}
           </span>
-          {doc.processing_status !== 'done' ? (
-            <ProcessingBadge status={doc.processing_status} />
-          ) : doc.needs_review ? (
-            <span className="inline-flex items-center gap-1 rounded-sm border border-warn/40 px-2 py-0.5 text-[13px] font-bold text-warn">
-              Needs review
-            </span>
-          ) : (
-            <StatusBadge status={doc.status} />
-          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {doc.has_possible_duplicate && (
+              <span className="inline-flex items-center gap-1 rounded-sm border border-warn/40 bg-warn/10 px-2 py-0.5 text-[12px] font-bold text-warn">
+                Possible duplicate
+              </span>
+            )}
+            {doc.processing_status !== 'done' ? (
+              <ProcessingBadge status={doc.processing_status} />
+            ) : doc.needs_review ? (
+              <span className="inline-flex items-center gap-1 rounded-sm border border-warn/40 px-2 py-0.5 text-[13px] font-bold text-warn">
+                Needs review
+              </span>
+            ) : (
+              <StatusBadge status={doc.status} />
+            )}
+          </div>
         </div>
       </div>
     </Link>

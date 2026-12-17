@@ -2,7 +2,7 @@
 // and coming back keeps in-flight progress, index numbers, and Retry buttons.
 import { useSyncExternalStore } from 'react';
 import { supabase } from './supabase';
-import { callFunction, captureFile, UploadRejectedError } from './api';
+import { callFunction, captureFile, DuplicateUploadError, UploadRejectedError } from './api';
 
 const CONCURRENCY = 3;
 
@@ -34,10 +34,63 @@ function updateItem(id, patch) {
   emit();
 }
 
-function invalidateLists() {
+function invalidateLists(documentId) {
   if (!qc) return;
   qc.invalidateQueries({ queryKey: ['documents'] });
   qc.invalidateQueries({ queryKey: ['dashboard'] });
+  if (documentId) {
+    qc.invalidateQueries({ queryKey: ['document', documentId] });
+    qc.invalidateQueries({ queryKey: ['versions', documentId] });
+    qc.invalidateQueries({ queryKey: ['activity', documentId] });
+  }
+}
+
+function waitForHashRelease(otherId) {
+  return new Promise((resolve) => {
+    const check = () => {
+      const other = state.items.find((it) => it.id === otherId);
+      if (!other || !other.hashClaimed) {
+        listeners.delete(check);
+        resolve();
+      }
+    };
+    listeners.add(check);
+    check();
+  });
+}
+
+async function claimBatchHash(itemId, hash) {
+  updateItem(itemId, { fileHash: hash });
+  while (true) {
+    const match = state.items.find(
+      (it) =>
+        it.id !== itemId &&
+        it.fileHash === hash &&
+        (it.hashClaimed ||
+          (it.stage === 'done' && it.documentId) ||
+          (it.stage === 'duplicate' && it.duplicate)),
+    );
+    if (!match) {
+      updateItem(itemId, { fileHash: hash, hashClaimed: true });
+      return;
+    }
+    if (match.hashClaimed) {
+      await waitForHashRelease(match.id);
+      continue;
+    }
+    if (match.stage === 'duplicate' && match.duplicate) {
+      throw new DuplicateUploadError(match.duplicate);
+    }
+    if (match.stage === 'done' && match.documentId) {
+      throw new DuplicateUploadError({
+        id: match.documentId,
+        index_no: match.indexNo,
+        title: match.name,
+        created_at: match.createdAt ?? new Date().toISOString(),
+        can_edit: true,
+      });
+    }
+  }
 }
 
 // Reset queue on logout or user switch so one user never sees another's files.
@@ -64,26 +117,30 @@ async function processItem(item) {
         version_id: item.versionId,
       });
       updateItem(item.id, { stage: 'done' });
-      invalidateLists();
+      invalidateLists(item.documentId);
       return;
     }
 
-    updateItem(item.id, { stage: 'preparing', pct: 0, error: null, errorKind: null });
+    updateItem(item.id, { stage: 'preparing', pct: 0, error: null, errorKind: null, duplicate: null });
     const res = await captureFile({
       file: item.file,
       source: item.source,
       companyId: item.companyId,
       userId: item.userId,
+      documentId: item.targetDocumentId ?? undefined,
+      indexNo: item.targetIndexNo ?? undefined,
+      beforeCreate: item.targetDocumentId ? undefined : (hash) => claimBatchHash(item.id, hash),
       onCreated: ({ documentId, indexNo }) => updateItem(item.id, { documentId, indexNo }),
       onStage: (stage) => updateItem(item.id, { stage }),
       onProgress: (pct) => updateItem(item.id, { pct }),
     });
 
-    invalidateLists();
+    invalidateLists(item.targetDocumentId ?? res.documentId);
 
     if (res.rejected) {
       updateItem(item.id, {
         stage: 'rejected',
+        hashClaimed: false,
         documentId: res.documentId,
         versionId: res.versionId,
         indexNo: res.indexNo,
@@ -93,6 +150,7 @@ async function processItem(item) {
     } else if (res.aiError) {
       updateItem(item.id, {
         stage: 'error',
+        hashClaimed: false,
         documentId: res.documentId,
         versionId: res.versionId,
         indexNo: res.indexNo,
@@ -102,15 +160,28 @@ async function processItem(item) {
     } else {
       updateItem(item.id, {
         stage: 'done',
+        hashClaimed: false,
+        createdAt: new Date().toISOString(),
         documentId: res.documentId,
         versionId: res.versionId,
         indexNo: res.indexNo,
       });
     }
   } catch (e) {
+    if (e instanceof DuplicateUploadError) {
+      updateItem(item.id, {
+        stage: 'duplicate',
+        hashClaimed: false,
+        duplicate: e.duplicate,
+        error: null,
+        errorKind: 'duplicate',
+      });
+      return;
+    }
     if (e instanceof UploadRejectedError) {
       updateItem(item.id, {
         stage: 'rejected',
+        hashClaimed: false,
         error: e.message,
         errorKind: 'rejected',
       });
@@ -118,6 +189,7 @@ async function processItem(item) {
     }
     updateItem(item.id, {
       stage: 'error',
+      hashClaimed: false,
       error: e.message || 'Upload failed',
       errorKind: item.errorKind === 'ai' ? 'ai' : 'upload',
     });
@@ -155,6 +227,11 @@ export function enqueueFiles(fileList, source, { companyId, userId, queryClient 
     documentId: null,
     versionId: null,
     indexNo: null,
+    fileHash: null,
+    hashClaimed: false,
+    duplicate: null,
+    targetDocumentId: null,
+    targetIndexNo: null,
     error: null,
     errorKind: null,
   }));
@@ -193,10 +270,34 @@ export function replaceItem(id, file, queryClient) {
   pumpQueue();
 }
 
+export function uploadAsNewVersion(id, queryClient) {
+  if (queryClient) qc = queryClient;
+  const target = state.items.find((it) => it.id === id);
+  if (!target || activeIds.has(id) || !target.duplicate?.can_edit) return;
+  updateItem(id, {
+    stage: 'queued',
+    pct: 0,
+    targetDocumentId: target.duplicate.id,
+    targetIndexNo: target.duplicate.index_no,
+    duplicate: null,
+    hashClaimed: false,
+    error: null,
+    errorKind: null,
+  });
+  pumpQueue();
+}
+
+export function skipDuplicate(id) {
+  const target = state.items.find((it) => it.id === id);
+  if (!target || activeIds.has(id)) return;
+  if (target.previewUrl) URL.revokeObjectURL(target.previewUrl);
+  setState({ items: state.items.filter((it) => it.id !== id) });
+}
+
 export function clearFinished() {
   const kept = [];
   for (const it of state.items) {
-    if (it.stage === 'done' || it.stage === 'rejected') {
+    if (it.stage === 'done' || it.stage === 'rejected' || it.stage === 'duplicate') {
       if (it.previewUrl) URL.revokeObjectURL(it.previewUrl);
     } else {
       kept.push(it);
@@ -233,6 +334,10 @@ export function clearStagedPages() {
 
 export function setStagedPdfName(pdfName) {
   setState({ pdfName });
+}
+
+export function getQueueSnapshot() {
+  return state;
 }
 
 export function useUploadQueue() {

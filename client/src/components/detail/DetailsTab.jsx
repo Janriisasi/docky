@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useLocation } from 'react-router-dom';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link, useLocation } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { callFunction, rpcError } from '@/lib/api';
@@ -120,8 +120,81 @@ export function DetailsTab({ doc, canEdit, canManage }) {
   };
   const needsAi = doc.processing_status === 'failed' || doc.processing_status === 'queued';
   const readOnly = !canEdit;
+  const hasVendorAndNo = Boolean(doc.fields?.vendor?.trim()) && Boolean(doc.fields?.document_number?.trim());
+  const possibleDuplicates = useQuery({
+    queryKey: ['possible-duplicates', doc.id, doc.updated_at],
+    enabled: !doc.deleted_at && doc.processing_status !== 'rejected' && hasVendorAndNo,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('find_possible_duplicates', {
+        p_document_id: doc.id,
+      });
+      if (error) throw rpcError(error);
+      return data ?? [];
+    },
+  });
+  const dismissDuplicate = useMutation({
+    mutationFn: async (otherId) => {
+      const { error } = await supabase.rpc('dismiss_possible_duplicate', {
+        p_document_id: doc.id,
+        p_other_document_id: otherId,
+      });
+      if (error) throw rpcError(error);
+    },
+    onSuccess: () => {
+      toast.success('Duplicate warning dismissed');
+      qc.invalidateQueries({ queryKey: ['possible-duplicates', doc.id] });
+      qc.invalidateQueries({ queryKey: ['activity', doc.id] });
+      qc.invalidateQueries({ queryKey: ['documents'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (e) => toast.error(e.message),
+  });
   return (
     <div className="space-y-8">
+      {(possibleDuplicates.data?.length ?? 0) > 0 && (
+        <div className="card-edge border-l-[3px] border-l-warn bg-warn/5 p-4" role="status">
+          <div className="flex items-start gap-2.5">
+            <Icon name="alert" size={18} className="mt-0.5 text-warn" />
+            <div className="flex-1 space-y-2">
+              <p className="font-bold text-ink">Possible duplicate</p>
+              <ul className="space-y-2">
+                {possibleDuplicates.data.map((m) => (
+                  <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 text-[15px]">
+                    <span>
+                      This looks like{' '}
+                      <Link
+                        to={`/documents/${m.id}`}
+                        className="font-mono font-bold text-cabinet underline underline-offset-2 hover:text-ink"
+                      >
+                        {m.index_no}
+                      </Link>{' '}
+                      (same vendor and invoice number)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Link
+                        to={`/documents/${m.id}`}
+                        className="inline-flex h-8 items-center rounded border border-rule bg-card px-2.5 text-sm font-medium text-ink hover:border-steel/60"
+                      >
+                        Open {m.index_no}
+                      </Link>
+                      {canEdit && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          loading={dismissDuplicate.isPending && dismissDuplicate.variables === m.id}
+                          onClick={() => dismissDuplicate.mutate(m.id)}
+                        >
+                          Not a duplicate
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
       {doc.processing_status === 'processing' && (
         <p className="flex items-center gap-2 rounded bg-cabinet/10 px-3 py-2 text-cabinet" role="status">
           <Icon name="refresh" className="animate-spin" /> AI is reading this document. Details will fill in

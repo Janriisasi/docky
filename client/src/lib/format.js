@@ -108,6 +108,15 @@ export function describeAction(action, details = {}) {
       return 'moved the document to Trash';
     case 'document.restored_from_trash':
       return 'restored the document from Trash';
+    case 'document.duplicate_detected':
+      return `flagged a possible duplicate (${
+        (d.matches ?? [])
+          .map((m) => m.index_no)
+          .filter(Boolean)
+          .join(', ') || 'same vendor and number'
+      })`;
+    case 'document.duplicate_dismissed':
+      return `marked ${d.other_index_no || 'another document'} as not a duplicate`;
     case 'comment.added':
       return `commented: “${d.excerpt ?? ''}”`;
     case 'ai.extracted':
@@ -146,6 +155,8 @@ export const AUDIT_ACTIONS = [
   'document.rejected',
   'document.deleted',
   'document.restored_from_trash',
+  'document.duplicate_detected',
+  'document.duplicate_dismissed',
   'comment.added',
   'ai.extracted',
   'ai.rejected',
@@ -171,6 +182,8 @@ export const ACTION_LABELS = {
   'document.rejected': 'Rejected',
   'document.deleted': 'Moved to Trash',
   'document.restored_from_trash': 'Restored from Trash',
+  'document.duplicate_detected': 'Possible duplicate flagged',
+  'document.duplicate_dismissed': 'Duplicate warning dismissed',
   'comment.added': 'Comment added',
   'ai.extracted': 'AI reading',
   'ai.rejected': 'Rejected by AI',

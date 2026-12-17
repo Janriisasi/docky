@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMe } from '@/hooks/useAuth';
 import { ACCEPT, MAX_BYTES, validateFile } from '@/lib/files';
-import { fmtBytes } from '@/lib/format';
+import { fmtBytes, fmtDate } from '@/lib/format';
 import { imagesToPdf } from '@/lib/pdf';
 import { checkImageQuality } from '@/lib/uploadChecks';
 import {
@@ -17,6 +17,8 @@ import {
   replaceItem,
   retryItem,
   setStagedPdfName,
+  skipDuplicate,
+  uploadAsNewVersion,
   useUploadQueue,
 } from '@/lib/uploadQueue';
 import { Icon } from '@/components/Icon';
@@ -29,6 +31,7 @@ const STAGE_LABEL = {
   uploading: 'Uploading…',
   reading: 'AI is reading…',
   done: 'Filed',
+  duplicate: 'Duplicate',
   rejected: 'Not accepted',
   error: 'Failed',
 };
@@ -132,6 +135,7 @@ export default function NewDocument() {
 
   const mode = params.get('mode');
   const doneCount = items.filter((it) => it.stage === 'done').length;
+  const duplicateCount = items.filter((it) => it.stage === 'duplicate').length;
   const rejectedCount = items.filter((it) => it.stage === 'rejected').length;
   const activeCount = items.filter((it) =>
     ['queued', 'preparing', 'checking', 'uploading', 'reading'].includes(it.stage),
@@ -229,7 +233,12 @@ export default function NewDocument() {
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button variant="primary" size="sm" icon="camera" onClick={() => pageScanInput.current?.click()}>
+              <Button
+                variant="primary"
+                size="sm"
+                icon="camera"
+                onClick={() => pageScanInput.current?.click()}
+              >
                 Take photo
               </Button>
               <Button size="sm" icon="upload" onClick={() => pageFileInput.current?.click()}>
@@ -239,7 +248,10 @@ export default function NewDocument() {
           </div>
 
           {pageError && (
-            <div role="alert" className="mt-4 flex items-center gap-2 rounded border border-bad/30 bg-bad/5 p-3 text-sm text-bad">
+            <div
+              role="alert"
+              className="mt-4 flex items-center gap-2 rounded border border-bad/30 bg-bad/5 p-3 text-sm text-bad"
+            >
               <Icon name="alert" size={16} />
               <span>{pageError}</span>
             </div>
@@ -255,9 +267,16 @@ export default function NewDocument() {
             <>
               <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
                 {pages.map((p, idx) => (
-                  <div key={p.id} className="group relative overflow-hidden rounded border border-rule bg-desk">
+                  <div
+                    key={p.id}
+                    className="group relative overflow-hidden rounded border border-rule bg-desk"
+                  >
                     <div className="aspect-[3/4] w-full overflow-hidden bg-ink/[0.05]">
-                      <img src={p.previewUrl} alt={`Page ${idx + 1}`} className="h-full w-full object-cover" />
+                      <img
+                        src={p.previewUrl}
+                        alt={`Page ${idx + 1}`}
+                        className="h-full w-full object-cover"
+                      />
                     </div>
                     <span className="absolute left-1.5 top-1.5 rounded bg-ink/80 px-1.5 py-0.5 text-xs font-bold text-card">
                       Page {idx + 1}
@@ -308,20 +327,10 @@ export default function NewDocument() {
                   />
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={combining}
-                    onClick={clearStagedPages}
-                  >
+                  <Button size="sm" variant="ghost" disabled={combining} onClick={clearStagedPages}>
                     Clear pages
                   </Button>
-                  <Button
-                    variant="primary"
-                    icon="files"
-                    loading={combining}
-                    onClick={combineAndUpload}
-                  >
+                  <Button variant="primary" icon="files" loading={combining} onClick={combineAndUpload}>
                     Combine {pages.length} {pages.length === 1 ? 'page' : 'pages'} &amp; upload
                   </Button>
                 </div>
@@ -410,11 +419,12 @@ export default function NewDocument() {
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-extrabold">
               Filing queue ({doneCount} added
+              {duplicateCount > 0 ? `, ${duplicateCount} duplicate` : ''}
               {rejectedCount > 0 ? `, ${rejectedCount} not accepted` : ''}
               {activeCount > 0 ? ` · ${activeCount} active` : ''})
             </h2>
             <div className="flex items-center gap-2">
-              {(doneCount > 0 || rejectedCount > 0) && (
+              {(doneCount > 0 || duplicateCount > 0 || rejectedCount > 0) && (
                 <Button size="sm" variant="ghost" onClick={clearFinished}>
                   Clear finished
                 </Button>
@@ -466,6 +476,11 @@ export default function NewDocument() {
                           <span className="inline-flex items-center gap-1 font-bold text-ok">
                             <Icon name="check" size={15} /> {STAGE_LABEL.done}
                           </span>
+                        ) : item.stage === 'duplicate' && item.duplicate ? (
+                          <span className="inline-flex items-center gap-1 text-warn" role="alert">
+                            <Icon name="alert" size={15} /> Already uploaded as {item.duplicate.index_no} on{' '}
+                            {fmtDate(item.duplicate.created_at)}
+                          </span>
                         ) : item.stage === 'rejected' ? (
                           <span className="inline-flex items-center gap-1 text-bad" role="alert">
                             <Icon name="alert" size={15} /> {item.error}
@@ -477,9 +492,7 @@ export default function NewDocument() {
                         ) : isWorking ? (
                           <span className="inline-flex items-center gap-1.5 text-cabinet">
                             <Spinner size={14} />
-                            {item.stage === 'uploading'
-                              ? `Uploading ${item.pct}%`
-                              : STAGE_LABEL[item.stage]}
+                            {item.stage === 'uploading' ? `Uploading ${item.pct}%` : STAGE_LABEL[item.stage]}
                           </span>
                         ) : (
                           <span className="text-steel">{STAGE_LABEL.queued}</span>
@@ -487,7 +500,25 @@ export default function NewDocument() {
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      {item.stage === 'duplicate' && item.duplicate && (
+                        <>
+                          <Link
+                            to={`/documents/${item.duplicate.id}`}
+                            className="inline-flex h-8 items-center rounded border border-rule bg-card px-3 text-sm font-medium text-ink hover:border-steel/60"
+                          >
+                            Open existing
+                          </Link>
+                          {item.duplicate.can_edit && (
+                            <Button size="sm" onClick={() => uploadAsNewVersion(item.id, qc)}>
+                              Add as new version
+                            </Button>
+                          )}
+                          <Button size="sm" variant="ghost" onClick={() => skipDuplicate(item.id)}>
+                            Skip
+                          </Button>
+                        </>
+                      )}
                       {item.stage === 'rejected' && (
                         <Button
                           size="sm"

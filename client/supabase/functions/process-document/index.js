@@ -43,7 +43,17 @@ const SCHEMA = {
       required: ['vendor', 'customer', 'document_number', 'date', 'due_date', 'total_amount', 'currency'],
     },
   },
-  required: ['is_document', 'legibility', 'rejection_reason', 'ocr_text', 'doc_type', 'title', 'summary', 'tags', 'fields'],
+  required: [
+    'is_document',
+    'legibility',
+    'rejection_reason',
+    'ocr_text',
+    'doc_type',
+    'title',
+    'summary',
+    'tags',
+    'fields',
+  ],
   propertyOrdering: [
     'is_document',
     'legibility',
@@ -246,7 +256,34 @@ serve(async (req, body) => {
         chars: r.ocr_text.length,
       },
     });
-    return json({ ok: true, result: { ...r, title: update.title ?? doc.title } });
+    let possibleDuplicates = [];
+    if (isCurrent && r.fields.vendor && r.fields.document_number) {
+      const { data: dups, error: dupErr } = await ctx.userClient.rpc('find_possible_duplicates', {
+        p_document_id: documentId,
+      });
+      if (dupErr) {
+        console.warn('process-document: find_possible_duplicates failed', dupErr.message);
+      } else if (Array.isArray(dups) && dups.length > 0) {
+        possibleDuplicates = dups;
+        await ctx.adminClient.from('audit_logs').insert({
+          company_id: doc.company_id,
+          actor_id: ctx.user.id,
+          action: 'document.duplicate_detected',
+          document_id: documentId,
+          version_id: versionId,
+          details: {
+            vendor: r.fields.vendor,
+            document_number: r.fields.document_number,
+            matches: dups.map((d) => ({ id: d.id, index_no: d.index_no })),
+          },
+        });
+      }
+    }
+    return json({
+      ok: true,
+      result: { ...r, title: update.title ?? doc.title },
+      possible_duplicates: possibleDuplicates,
+    });
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Processing failed';
     console.error('process-document failed:', message);

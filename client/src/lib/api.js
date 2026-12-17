@@ -11,6 +11,20 @@ export class UploadRejectedError extends Error {
   }
 }
 
+export class DuplicateUploadError extends Error {
+  constructor(duplicate) {
+    super(`Already uploaded as ${duplicate.index_no}`);
+    this.name = 'DuplicateUploadError';
+    this.duplicate = duplicate;
+  }
+}
+
+export async function computeFileHash(file) {
+  const buf = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest('SHA-256', buf);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -47,6 +61,8 @@ export async function captureFile(opts) {
   const invalid = validateFile(opts.file);
   if (invalid) throw new Error(invalid);
   opts.onStage('preparing');
+  // Hash the original bytes before any image compression.
+  const fileHash = opts.fileHash ?? (await computeFileHash(opts.file));
   if (opts.file.type.startsWith('image/')) {
     const l1 = await checkImageQuality(opts.file);
     if (!l1.ok) throw new UploadRejectedError(l1.message, l1.code);
@@ -76,6 +92,13 @@ export async function captureFile(opts) {
   let indexNo = opts.indexNo ?? null;
   let createdHere = false;
   if (!documentId) {
+    if (opts.beforeCreate) await opts.beforeCreate(fileHash);
+    const { data: dupRows, error: dupErr } = await supabase.rpc('find_duplicate_upload', {
+      p_hash: fileHash,
+    });
+    if (dupErr) throw rpcError(dupErr);
+    if (dupRows?.length > 0) throw new DuplicateUploadError(dupRows[0]);
+
     const { data, error } = await supabase
       .from('documents')
       .insert({
@@ -94,7 +117,18 @@ export async function captureFile(opts) {
   }
   try {
     opts.onStage('uploading');
-    const path = `${opts.companyId}/${documentId}/v${opts.nextVersionNo ?? 1}-${crypto.randomUUID()}.${extForMime(file.type)}`;
+    let nextVersionNo = opts.nextVersionNo;
+    if (!nextVersionNo && opts.documentId) {
+      const { data: latest } = await supabase
+        .from('document_versions')
+        .select('version_no')
+        .eq('document_id', documentId)
+        .order('version_no', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      nextVersionNo = (latest?.version_no ?? 0) + 1;
+    }
+    const path = `${opts.companyId}/${documentId}/v${nextVersionNo ?? 1}-${crypto.randomUUID()}.${extForMime(file.type)}`;
     await uploadWithProgress(path, file, opts.onProgress);
     const { data: version, error: vErr } = await supabase
       .from('document_versions')
@@ -104,6 +138,7 @@ export async function captureFile(opts) {
         file_name: opts.file.name || file.name,
         mime_type: file.type,
         size_bytes: file.size,
+        file_hash: fileHash,
         note: opts.note?.trim() || (opts.source === 'scan' ? 'Phone scan' : null),
       })
       .select('id')
@@ -114,7 +149,10 @@ export async function captureFile(opts) {
     let rejected = false;
     let rejectionReason = null;
     try {
-      const proc = await callFunction('process-document', { document_id: documentId, version_id: version.id });
+      const proc = await callFunction('process-document', {
+        document_id: documentId,
+        version_id: version.id,
+      });
       if (proc?.rejected) {
         rejected = true;
         rejectionReason = proc.reason || REJECTION_MESSAGES.not_document;
