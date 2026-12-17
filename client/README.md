@@ -22,8 +22,7 @@
   <a href="#architecture">Architecture</a> ·
   <a href="#installation--setup">Setup</a> ·
   <a href="#usage">Usage</a> ·
-  <a href="#security-model">Security</a> ·
-  <a href="#faq--troubleshooting">FAQ</a>
+  <a href="#security-model">Security</a>
 </p>
 
 ---
