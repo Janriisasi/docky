@@ -19,6 +19,36 @@ export class DuplicateUploadError extends Error {
   }
 }
 
+/** The file matches the document's current version, so nothing was uploaded. */
+export class IdenticalVersionError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'IdenticalVersionError';
+  }
+}
+
+const identicalMessage = (versionNo) =>
+  `This file is identical to the current version (v${versionNo}). Nothing was uploaded.`;
+
+/**
+ * Compares the file's hash with the CURRENT version of this document (read fresh, not from the
+ * screen, so a version added by someone else a moment ago still counts). Older versions never
+ * block: restoring or re-uploading an earlier file is legitimate. The database enforces the same
+ * rule, so if this lookup fails we let the upload continue and the database decides.
+ */
+async function assertNotIdenticalToCurrent(documentId, fileHash) {
+  const { data, error } = await supabase
+    .from('documents')
+    .select('current_version:document_versions!documents_current_version_fk(version_no, file_hash)')
+    .eq('id', documentId)
+    .maybeSingle();
+  if (error) return;
+  const cur = data?.current_version;
+  if (cur?.file_hash && cur.file_hash === fileHash) {
+    throw new IdenticalVersionError(identicalMessage(cur.version_no));
+  }
+}
+
 export async function computeFileHash(file) {
   const buf = await file.arrayBuffer();
   const digest = await crypto.subtle.digest('SHA-256', buf);
@@ -63,6 +93,9 @@ export async function captureFile(opts) {
   opts.onStage('preparing');
   // Hash the original bytes before any image compression.
   const fileHash = opts.fileHash ?? (await computeFileHash(opts.file));
+  // New version of an existing document: stop here if it is the same file, before any
+  // compression, AI check or upload is spent on it.
+  if (opts.documentId) await assertNotIdenticalToCurrent(opts.documentId, fileHash);
   if (opts.file.type.startsWith('image/')) {
     const l1 = await checkImageQuality(opts.file);
     if (!l1.ok) throw new UploadRejectedError(l1.message, l1.code);
@@ -128,6 +161,9 @@ export async function captureFile(opts) {
         .maybeSingle();
       nextVersionNo = (latest?.version_no ?? 0) + 1;
     }
+    // Check again right before the upload: compression and the AI check take a few seconds,
+    // and someone else may have added a version in the meantime.
+    if (opts.documentId) await assertNotIdenticalToCurrent(documentId, fileHash);
     const path = `${opts.companyId}/${documentId}/v${nextVersionNo ?? 1}-${crypto.randomUUID()}.${extForMime(file.type)}`;
     await uploadWithProgress(path, file, opts.onProgress);
     const { data: version, error: vErr } = await supabase
@@ -143,7 +179,11 @@ export async function captureFile(opts) {
       })
       .select('id')
       .single();
-    if (vErr) throw rpcError(vErr);
+    if (vErr) {
+      // DK409 = the database's own "identical to the current version" refusal (a race or a bypass).
+      if (vErr.code === 'DK409') throw new IdenticalVersionError(rpcError(vErr).message);
+      throw rpcError(vErr);
+    }
     opts.onStage('reading');
     let aiError;
     let rejected = false;

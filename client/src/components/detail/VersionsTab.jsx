@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
-import { captureFile, rpcError } from '@/lib/api';
+import { captureFile, IdenticalVersionError, rpcError } from '@/lib/api';
 import { ACCEPT, signedUrl } from '@/lib/files';
 import { fmtBytes, fmtDateTime, personName } from '@/lib/format';
 import { Icon } from '../Icon';
@@ -60,7 +60,8 @@ export function VersionsTab({ doc, me, canEdit, onPreview, previewId }) {
         toast.success('New version added');
       }
     } catch (e) {
-      toast.error(e.message);
+      if (e instanceof IdenticalVersionError) toast.warning(e.message);
+      else toast.error(e.message);
     } finally {
       setStage(null);
       refresh();
