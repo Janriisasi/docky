@@ -70,8 +70,15 @@ export function fmtMoney(amount, currency) {
     return `${currency ?? ''} ${amount.toLocaleString()}`.trim();
   }
 }
-export const daysLeftInTrash = (deletedAt) =>
-  Math.max(0, 30 - Math.floor((Date.now() - new Date(deletedAt).getTime()) / 86400000));
+export const TRASH_DAYS = 30;
+const DAY_MS = 86400000;
+
+export const daysLeftInTrash = (deletedAt) => {
+  // deleted_at is stamped by the server, so a slow browser clock can make it look
+  // like it's in the future. Clamp elapsed time at 0 so we never show more than 30.
+  const elapsed = Math.max(0, Date.now() - new Date(deletedAt).getTime());
+  return Math.max(0, TRASH_DAYS - Math.floor(elapsed / DAY_MS));
+};
 /** Human sentence for an audit action. Details are rendered as text, never HTML. */
 export function describeAction(action, details = {}) {
   const d = details;
