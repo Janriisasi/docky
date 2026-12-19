@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+  <a href="https://docky-v1.vercel.app">Live app</a> ·
   <a href="#features">Features</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#architecture">Architecture</a> ·
@@ -40,12 +41,13 @@ Scan a paper invoice with your phone, or upload a PDF or image, and DocKy does t
 
 **Stack:** React 18 + Vite 5 + JavaScript · Tailwind CSS 3 · Supabase (Auth, Postgres + RLS, Storage, Realtime, Edge Functions on Deno) · Google Gemini
 
-The repository is a two-part project:
+The repository has three parts:
 
 | Path | What it is |
 |---|---|
-| `client/` | The whole application: the React SPA **and** the Supabase project (migrations, seed, Edge Functions) |
-| `supabase/` | CLI state only (`.temp/linked-project.json`); the real Supabase assets live in `client/supabase/` |
+| `client/` | The whole application: the React SPA **and** the Supabase project (consolidated SQL, seed files, Edge Functions) |
+| `docs/` | The technical documentation set: system architecture, technical documentation, and system design, written from the code |
+| `supabase/` | CLI state only (`.temp/`); the real Supabase assets live in `client/supabase/` |
 
 ### Why a duck?
 
@@ -74,13 +76,19 @@ A duck stays afloat however muddy or choppy the water gets, and it keeps paddlin
 ## Features
 
 **Capture**
-- Scan with the phone camera (`capture="environment"`), upload a file, or record a document received by email.
+- Scan with the phone camera (`capture="environment"`), upload files, or record a document received by email.
+- **Multi-file uploads:** select several files at once. A background queue (`src/lib/uploadQueue.js`) processes up to 3 concurrently, and because it lives outside the page, in-flight progress, index numbers, and Retry buttons survive navigating away and back.
+- **Multi-page scans:** photograph several pages and DocKy combines them into a single PDF in the browser (`src/lib/pdf.js`), with a combined 10 MB limit.
 - Accepted types: PDF, JPG, PNG. Hard limit 10 MB. Phone photos are compressed in the browser (`browser-image-compression`, max 2 MB / 2400 px) before upload.
 - Three-layer quality & document gate:
   1. **Browser check (`src/lib/uploadChecks.js`):** runs on JPG/PNG images before compression and upload. Rejects photos that are too small (shorter side under 600 px), too dark or flat, or blurry (4×4 tiled Laplacian variance, top-quarter average), with a per-file **Retake / Choose another** action. PDFs skip this layer.
   2. **Pre-upload AI check (`check-upload`):** sends the compressed image (max 3 MB) to Gemini before any document row, index number, or storage object is created. Rejects non-documents (rooms, selfies, blank walls, etc.) and illegible photos. Partial legibility is accepted and flagged **Needs review**.
   3. **Backstop in `process-document`:** covers PDFs and anything else that reaches extraction. Non-documents or illegible files are marked `rejected` with a reason, excluded from search, document lists, and Ask DocKy, and logged as `ai.rejected` in the audit log.
 - Real upload progress (direct Storage REST + XHR, because `supabase-js` has no progress callback) and an on-screen "AI is reading your document" stage.
+- **Duplicate detection:**
+  - **Exact duplicates:** before any image compression, the browser computes the SHA-256 hash of the original file (`crypto.subtle.digest`) and checks `find_duplicate_upload(p_hash)` (`SECURITY INVOKER`, respecting RLS and excluding trashed/rejected documents) after quality checks and before creating a document row, index number, or storage object. Selecting the same file twice in one batch is also caught in the queue. Duplicate rows offer **Open existing**, **Add as new version** (when editable), and **Skip**.
+  - **Identical versions:** uploading a file that is byte-identical to a document's *current* version is refused before any work is spent on it, re-checked right before the upload, and enforced again in the database (`b_version_identical_check` trigger, SQLSTATE `DK409`). Older versions never block — restoring or re-uploading an earlier file is legitimate.
+  - **Likely duplicates:** after `process-document` finishes, `find_possible_duplicates(p_document_id)` checks for other viewable, non-trashed documents in the same company with matching `fields.vendor` and `fields.document_number` (case-insensitive, trimmed). Matches show a **Possible duplicate** badge on cards and a warning banner on the Details tab with a **Not a duplicate** dismissal (`dismiss_possible_duplicate`, stored in `duplicate_dismissals`) logged in the audit trail (`document.duplicate_detected`, `document.duplicate_dismissed`).
 
 **AI reading (`process-document`)**
 - Full OCR text, document classification (`invoice`, `receipt`, `purchase_order`, `contract`, `memo`, `report`, `letter`, `id_document`, `other`), a title, a 1–2 sentence summary, and up to 6 lowercase tags.
@@ -94,7 +102,7 @@ A duck stays afloat however muddy or choppy the water gets, and it keeps paddlin
 
 **Versioning**
 - Every upload becomes an immutable version (`v1`, `v2`, …). Restoring an older version goes through the `restore_version` RPC, which appends a new version marked "Restored from v…" and makes its text the searchable text.
-- Files are served only through 60-second signed URLs from a private bucket, and stored objects cannot be updated or deleted.
+- Files are served only through 60-second signed URLs from a private bucket, and stored objects cannot be updated.
 
 **Review & approval**
 - Submit a document to a reviewer, then approve or reject it (a comment is required to reject). Reviewers see documents they own, that are shared with them, or that were assigned to them.
@@ -131,14 +139,15 @@ cd client
 npm install
 
 # 1. Create client/.env with your Supabase URL and anon key (see Configuration)
-# 2. Link your Supabase project and apply the migrations
+# 2. Create a Supabase project, then paste the consolidated SQL
+#    (client/supabase/complete-database-snippets/docky.sql — schema + demo seed)
+#    into the dashboard SQL editor and run it.
 npx supabase login
 npx supabase link --project-ref YOUR_PROJECT_REF
-npx supabase db push
 
 # 3. Set the Edge Function secrets and deploy the functions
 npx supabase secrets set GEMINI_API_KEY=... APP_URL=http://localhost:5173
-npx supabase functions deploy process-document ask-document ask-documents send-invite
+npx supabase functions deploy check-upload process-document ask-document ask-documents send-invite
 
 # 4. Start the app
 npm run dev        # http://localhost:5173
@@ -158,6 +167,7 @@ Browser (React SPA, anon key only)
    ├─ Storage REST ───────────► private "documents" bucket (signed URLs, 60 s)
    ├─ Realtime ───────────────► notifications channel (RLS-filtered per user)
    └─ Functions invoke ───────► Supabase Edge Functions (Deno)
+                                    ├─ check-upload     ──► Gemini (document? legible?)
                                     ├─ process-document ──► Gemini (OCR + classify + extract)
                                     ├─ ask-document     ──► Gemini (single-doc Q&A)
                                     ├─ ask-documents    ──► full-text retrieve → Gemini (RAG)
@@ -187,6 +197,8 @@ Everything privileged happens in Postgres or in an Edge Function. The browser on
 │   │   ├── pwa-512x512.png
 │   │   └── pwa-maskable-512x512.png
 │   ├── scripts
+│   │   ├── duplicate-detection.test.mjs
+│   │   ├── esm-loader.mjs
 │   │   └── upload-seed-files.mjs
 │   ├── src
 │   │   ├── assets
@@ -225,7 +237,10 @@ Everything privileged happens in Postgres or in an Edge Function. The browser on
 │   │   │   ├── exportAll.js
 │   │   │   ├── files.js
 │   │   │   ├── format.js
-│   │   │   └── supabase.js
+│   │   │   ├── pdf.js
+│   │   │   ├── supabase.js
+│   │   │   ├── uploadChecks.js
+│   │   │   └── uploadQueue.js
 │   │   ├── pages
 │   │   │   ├── admin
 │   │   │   │   ├── Audit.jsx
@@ -269,9 +284,8 @@ Everything privileged happens in Postgres or in an Edge Function. The browser on
 │   │   ├── index.css
 │   │   └── main.jsx
 │   ├── supabase
-│   │   ├── .temp
-│   │   │   ├── cli-latest
-│   │   │   └── linked-project.json
+│   │   ├── complete-database-snippets
+│   │   │   └── docky.sql
 │   │   ├── functions
 │   │   │   ├── _shared
 │   │   │   │   ├── gemini.js
@@ -282,19 +296,13 @@ Everything privileged happens in Postgres or in an Edge Function. The browser on
 │   │   │   │   └── index.js
 │   │   │   ├── ask-documents
 │   │   │   │   └── index.js
+│   │   │   ├── check-upload
+│   │   │   │   └── index.js
 │   │   │   ├── process-document
 │   │   │   │   └── index.js
 │   │   │   ├── send-invite
 │   │   │   │   └── index.js
 │   │   │   └── deno.json
-│   │   ├── migrations
-│   │   │   ├── 0001_schema.sql
-│   │   │   ├── 0002_helpers.sql
-│   │   │   ├── 0003_triggers.sql
-│   │   │   ├── 0004_rpcs.sql
-│   │   │   ├── 0005_rls.sql
-│   │   │   ├── 0006_storage.sql
-│   │   │   └── 0007_realtime.sql
 │   │   ├── seed-files
 │   │   │   ├── 01-invoice-v1.png
 │   │   │   ├── 01-invoice-v2.png
@@ -307,8 +315,7 @@ Everything privileged happens in Postgres or in an Edge Function. The browser on
 │   │   │   ├── 07-email-invoice.png
 │   │   │   ├── 08-lease.pdf
 │   │   │   └── manifest.json
-│   │   ├── config.toml
-│   │   └── seed.sql
+│   │   └── config.toml
 │   ├── .gitignore
 │   ├── .prettierrc
 │   ├── README.md
@@ -319,9 +326,13 @@ Everything privileged happens in Postgres or in an Edge Function. The browser on
 │   ├── package.json
 │   ├── postcss.config.js
 │   ├── tailwind.config.js
-│   ├── tsconfig.tsbuildinfo
 │   ├── vercel.json
 │   └── vite.config.js
+├── docs
+│   ├── 01-system-architecture.md
+│   ├── 02-technical-documentation.md
+│   ├── 03-system-design.md
+│   └── README.md
 └── README.md
 ```
 
@@ -333,12 +344,12 @@ Import alias: `@/` maps to `client/src/` (configured in both `vite.config.js` an
 
 ## Requirements
 
-- **Node.js 18+** (Vite 5). Developed on Node 24.
+- **Node.js 18+** (Vite 5). Developed on Node 24. Node 22+ is needed for the module-mock test runner.
 - **npm** (a `package-lock.json` is committed).
 - A **Supabase** project (the free tier is fine).
 - A **Google AI Studio API key** for Gemini.
 - A transactional email provider for invitations: **SMTP (e.g. Gmail, port 465)**, **Resend**, or **Brevo**. Supabase dashboard SMTP is configured separately and is what sends auth emails (verification, password reset).
-- Supabase CLI (`npx supabase`) for migrations and function deploys. This is optional, since the SQL editor works too.
+- Supabase CLI (`npx supabase`) for linking, secrets, and function deploys. The database schema itself is applied by running one SQL file in the dashboard SQL editor.
 - HTTPS for camera access (localhost is treated as secure; a phone camera is not).
 
 ---
@@ -360,15 +371,15 @@ npx supabase link --project-ref YOUR_PROJECT_REF
 
 Copy from **Settings → API**: Project URL, `anon` key, and `service_role` key.
 
-### 2. Run migrations and seed
+### 2. Apply the schema and seed
 
-```bash
-npx supabase db push
+The entire database — schema, helpers, triggers, RPCs, RLS, storage policies, realtime, chat history, upload rejection, duplicate detection, company onboarding, **and the demo seed data** — lives in one consolidated file:
+
+```
+client/supabase/complete-database-snippets/docky.sql
 ```
 
-No CLI? Paste `client/supabase/migrations/0001…0007` into the SQL editor **in numeric order**.
-
-Then load the demo data: paste `client/supabase/seed.sql` into the SQL editor and run it. (`npx supabase db reset --linked` also works, but it wipes the project first.)
+Paste it into the Supabase dashboard **SQL editor** and run it. (The old per-file `migrations/` folder and separate `seed.sql` were removed; this file replaces both.)
 
 Upload the sample files the seed refers to:
 
@@ -399,7 +410,7 @@ npx supabase secrets set \
 npx supabase secrets set SMTP_USER=... SMTP_PASSWORD=... MAIL_FROM=you@yourdomain.com
 #   or: RESEND_API_KEY=...   or: BREVO_API_KEY=... BREVO_SENDER_EMAIL=...
 
-npx supabase functions deploy process-document ask-document ask-documents send-invite
+npx supabase functions deploy check-upload process-document ask-document ask-documents send-invite
 ```
 
 `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` are injected into Edge Functions automatically.
@@ -472,7 +483,7 @@ Print `client/demo/print-this-invoice.pdf`, or use any real invoice.
 |---|---|
 | `/` (index) | Dashboard: quick capture, recent documents, activity |
 | `/documents` | Search + filters |
-| `/documents/new` | Scan / upload |
+| `/documents/new` | Scan / upload (multi-file queue, multi-page scan-to-PDF) |
 | `/documents/:id` | Detail: Details, Versions, Activity, Comments, Share, Ask tabs (lazy-loaded with the PDF renderer) |
 | `/review` | Review queue: approve / reject |
 | `/assistant` | Ask DocKy across all documents |
@@ -543,34 +554,40 @@ Create `client/.env` manually with the keys above.
 
 ## Data model
 
-Tables (all with RLS enabled, in `0005_rls.sql`):
+All SQL lives in `client/supabase/complete-database-snippets/docky.sql`, organised in labelled sections (`0001` schema, `0002` helpers, `0003` triggers, `0004` RPCs, `0005` RLS, `0006` storage, `0007` realtime, `0008`+ chat history, upload rejection, duplicate detection, service-role grants, and company onboarding), followed by the demo seed.
+
+Tables (all with RLS enabled):
 
 | Table | Notes |
 |---|---|
-| `companies` | Multi-tenant root |
+| `companies` | Multi-tenant root; duplicate-name guard via `normalize_company_name()` |
 | `profiles` | 1:1 with `auth.users`; `role` enum `admin \| employee \| reviewer`; created by the `handle_new_user` trigger |
 | `invitations` | Status `pending \| accepted \| revoked \| expired` |
-| `documents` | `index_no` (`DOC-YYYY-NNNNN`, permanent, from a sequence), `status` (`draft \| pending \| approved \| rejected`), `source` (`upload \| scan \| email`), `processing_status` (`queued \| processing \| done \| failed`), GIN-indexed `search_vector`, `deleted_at` for Trash |
-| `document_versions` | Immutable; `version_no` assigned by trigger; OCR text written once by `process-document` using the service role |
+| `join_requests` | One pending request per user; admins approve / decline |
+| `documents` | `index_no` (`DOC-YYYY-NNNNN`, permanent, from a sequence), `status` (`draft \| pending \| approved \| rejected`), `source` (`upload \| scan \| email`), `processing_status` (`queued \| processing \| done \| failed`), `needs_review` flag from the pre-upload AI check, GIN-indexed `search_vector`, `deleted_at` for Trash |
+| `document_versions` | Immutable; `version_no` assigned by trigger; SHA-256 `file_hash` of the original bytes (the `b_version_identical_check` trigger refuses a file identical to the current version, SQLSTATE `DK409`); OCR text written once by `process-document` using the service role |
 | `document_shares` | `(document_id, user_id)` PK, permission `view \| edit` |
+| `duplicate_dismissals` | Canonical `(doc_a, doc_b)` pairs dismissed as "not a duplicate" |
 | `comments` | Per-document thread |
-| `notifications` | Added to the `supabase_realtime` publication (`0007`) |
+| `chat_history` | Private per-user Ask DocKy conversations |
+| `notifications` | Added to the `supabase_realtime` publication |
 | `audit_logs` | `bigint identity` PK; insert-only, with `update`/`delete`/`truncate` rejected by trigger |
 
-**Helper functions** (`0002_helpers.sql`): `auth_company_id()`, `auth_role()`, `can_view_document()`, `can_edit_document()`, `can_manage_document()`, `storage_doc_id()`, `write_audit()`, `notify()`, `display_name()`, `doc_label()`.
+**Helper functions** (§0002): `auth_company_id()`, `auth_role()`, `can_view_document()`, `can_edit_document()`, `can_manage_document()`, `storage_doc_id()`, `write_audit()`, `notify()`, `display_name()`, `doc_label()`.
 
-**RPCs** (`0004_rpcs.sql`, `SECURITY INVOKER` so the caller's RLS applies): `search_documents`, `restore_version`, `submit_for_review`, `review_document`, `soft_delete_document`, `restore_from_trash`, `log_document_view`, `log_document_download`, `get_invitation`, `accept_invitation`, `admin_set_role`, `revoke_invitation`.
+**RPCs** (`SECURITY INVOKER` so the caller's RLS applies, unless noted): `search_documents`, `restore_version`, `submit_for_review`, `review_document`, `soft_delete_document`, `restore_from_trash`, `purge_document`, `log_document_view`, `log_document_download`, `get_invitation`, `accept_invitation`, `admin_set_role`, `revoke_invitation`, `create_company`, `search_companies`, `request_to_join`, `my_join_request`, `cancel_join_request`, `list_join_requests`, `approve_join_request`, `decline_join_request`, `transfer_admin`, `find_duplicate_upload`, `find_possible_duplicates`, `dismiss_possible_duplicate`.
 
-**Storage** (`0006_storage.sql`): private bucket `documents`, 10 MB limit, MIME types restricted to `application/pdf`, `image/jpeg`, and `image/png`. Object path `{company_id}/{document_id}/v{n}-{uuid}.{ext}`. Select and insert policies only, with no update or delete, so stored files are immutable like versions.
+**Storage** (§0006): private bucket `documents`, 10 MB limit, MIME types restricted to `application/pdf`, `image/jpeg`, and `image/png`. Object path `{company_id}/{document_id}/v{n}-{uuid}.{ext}`. Select and insert policies, no update policy, and a delete policy only for objects of trashed documents that the caller can manage (used by `purge_document`).
 
 ---
 
 ## Edge Functions
 
-All four require a valid user JWT (`verify_jwt = true`).
+All five require a valid user JWT (`verify_jwt = true`).
 
 | Function | Input | Behaviour |
 |---|---|---|
+| `check-upload` | `image` (base64, max 3 MB), `mime_type`, `file_name` | Pre-upload gate for images: returns schema-constrained `{ is_document, legibility: clear \| partial \| poor, reason }`. Runs before any document row, index number, or storage object exists |
 | `process-document` | `document_id`, `version_id` | Downloads the file, sends it to Gemini with a JSON response schema, writes OCR text + type + title + summary + tags + fields, sets `processing_status`, and writes audit entries |
 | `ask-document` | `document_id`, `question` | Grounded single-document Q&A. `404` if not viewable, `409` if there is no OCR text yet (with a "retry AI processing" hint when processing failed) |
 | `ask-documents` | `question`, optional `conversation_id` | Keyword-normalises the question (stopwords stripped, max 8 terms joined with `or`), short-circuits greetings and thanks, retrieves via full-text search under the caller's RLS, answers with inline `[DOC-YYYY-NNNNN]` citations, and uses the last 4 conversation turns for reference resolution only |
@@ -600,9 +617,10 @@ Shared modules in `client/supabase/functions/_shared/`: `http.js` (`serve`, `jso
 - **Key hygiene.** Only the anon key reaches the browser. `GEMINI_API_KEY`, mail credentials, and the service-role key live exclusively in Edge Function secrets or the local seed script.
 - **Prompt-injection defence.** Every system instruction appends `INJECTION_GUARD`. Untrusted document text and questions pass through `safeText()` so they cannot open or close the `<document>` / `<conversation>` tags, and conversation history is explicitly "not a source of facts".
 - **No HTML injection.** AI/OCR output is always rendered as plain text (no `dangerouslySetInnerHTML`), and search highlights are split into React nodes.
-- **Trash retention.** Items older than 30 days drop out of the Trash view and can no longer be restored. Add a `pg_cron` purge if you want the stored files removed too.
+- **Upload integrity.** Duplicate and identical-version checks run under the caller's RLS (`find_duplicate_upload` never reveals an unviewable document), and the identical-current-version rule is enforced again by a database trigger, so a bypassed client check still fails.
+- **Trash retention.** Items older than 30 days drop out of the Trash view and can no longer be restored. Permanent deletion (`purge_document`) is limited to the owner or an admin, only for documents already in Trash, and leaves the audit trail intact.
 
-You can verify several of these by hand. See §5 "Security checks you can run" in `client/README.md`.
+For the full RLS policy, trigger, and RPC reference, see [docs/02-technical-documentation.md](docs/02-technical-documentation.md).
 
 ---
 
@@ -618,6 +636,12 @@ Run from `client/`:
 | `npm run seed:files` | Upload `supabase/seed-files/` to the Storage bucket (needs `SUPABASE_SERVICE_ROLE_KEY`) |
 | `npm run format` | Prettier over `src/**/*.{js,jsx,css}` and `supabase/functions/**/*.js` |
 
+**Tests:** a `node:test` suite covers the upload pipeline and duplicate detection against an in-memory Supabase simulator (RLS, RPCs, triggers, and Edge Function behaviour mirrored in `scripts/duplicate-detection.test.mjs`):
+
+```bash
+node --experimental-test-module-mocks --import ./scripts/esm-loader.mjs --test scripts/duplicate-detection.test.mjs
+```
+
 ESLint is configured (`eslint.config.js`) but has no npm script, and `eslint`, `@eslint/js`, `eslint-plugin-react-hooks`, `eslint-plugin-react-refresh`, and `globals` are **not** listed in `package.json`. Install them before `npx eslint src` will run.
 
-There is currently **no test suite** and no CI configuration in the repository.
+There is no CI configuration in the repository.
