@@ -84,8 +84,34 @@ export function rpcError(e) {
   return new Error(e?.message?.replace(/^.*?ERROR:\s*/, '') || 'Something went wrong');
 }
 /**
+ * Layer 2 (images only): compresses and sends to `check-upload` Edge Function.
+ * Throws UploadRejectedError if not a document or illegible.
+ */
+export async function checkImageUpload(file, { preparedFile } = {}) {
+  if (!file?.type?.startsWith('image/')) {
+    return { needsReview: false, preparedFile: file };
+  }
+  const prepared = preparedFile ?? (await prepareFile(file));
+  if (prepared.size > 10 * 1024 * 1024) {
+    throw new Error('This file is still over 10 MB after compression.');
+  }
+  const base64 = await fileToBase64(prepared);
+  const check = await callFunction('check-upload', {
+    image: base64,
+    mime_type: prepared.type,
+    file_name: file.name || prepared.name,
+  });
+  if (!check?.is_document) {
+    throw new UploadRejectedError(REJECTION_MESSAGES.not_document, 'not_document');
+  }
+  if (check.legibility === 'poor') {
+    throw new UploadRejectedError(REJECTION_MESSAGES.blurry, 'blurry');
+  }
+  return { needsReview: check.legibility === 'partial', preparedFile: prepared };
+}
+/**
  * Upload pipeline shared by "new document" and "new version":
- * validate → compress → (create doc) → upload to Storage → version row → AI.
+ * validate → layer 1 → compress → layer 2 → (create doc) → upload to Storage → version row → AI.
  */
 export async function captureFile(opts) {
   const invalid = validateFile(opts.file);
@@ -105,21 +131,8 @@ export async function captureFile(opts) {
   let needsReview = false;
   if (file.type.startsWith('image/')) {
     opts.onStage('checking');
-    const base64 = await fileToBase64(file);
-    const check = await callFunction('check-upload', {
-      image: base64,
-      mime_type: file.type,
-      file_name: opts.file.name || file.name,
-    });
-    if (!check?.is_document) {
-      throw new UploadRejectedError(REJECTION_MESSAGES.not_document, 'not_document');
-    }
-    if (check.legibility === 'poor') {
-      throw new UploadRejectedError(REJECTION_MESSAGES.blurry, 'blurry');
-    }
-    if (check.legibility === 'partial') {
-      needsReview = true;
-    }
+    const l2 = await checkImageUpload(opts.file, { preparedFile: file });
+    needsReview = l2.needsReview;
   }
   let documentId = opts.documentId;
   let indexNo = opts.indexNo ?? null;

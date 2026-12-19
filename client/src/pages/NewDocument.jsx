@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMe } from '@/hooks/useAuth';
 import { ACCEPT, MAX_BYTES, validateFile } from '@/lib/files';
+import { checkImageUpload } from '@/lib/api';
 import { fmtBytes, fmtDate } from '@/lib/format';
 import { imagesToPdf } from '@/lib/pdf';
 import { checkImageQuality } from '@/lib/uploadChecks';
@@ -52,6 +53,7 @@ export default function NewDocument() {
 
   const [scanMode, setScanMode] = useState('single'); // 'single' | 'pages'
   const [dragging, setDragging] = useState(false);
+  const [checkingPages, setCheckingPages] = useState(false);
   const [combining, setCombining] = useState(false);
   const [pageError, setPageError] = useState(null);
 
@@ -69,31 +71,44 @@ export default function NewDocument() {
     setPageError(null);
     const files = Array.from(fileList || []).filter(Boolean);
     if (!files.length) return;
+    setCheckingPages(true);
     const valid = [];
-    for (const f of files) {
-      if (!f.type.startsWith('image/')) {
-        setPageError('Only JPG and PNG photos can be combined into a multi-page PDF.');
-        continue;
+    const errors = [];
+    try {
+      for (const f of files) {
+        if (!f.type.startsWith('image/')) {
+          errors.push('Only JPG and PNG photos can be combined into a multi-page PDF.');
+          continue;
+        }
+        const err = validateFile(f);
+        if (err) {
+          errors.push(`${f.name}: ${err}`);
+          continue;
+        }
+        const l1 = await checkImageQuality(f);
+        if (!l1.ok) {
+          errors.push(`${f.name}: ${l1.message}`);
+          continue;
+        }
+        try {
+          await checkImageUpload(f);
+        } catch (e) {
+          errors.push(`${f.name}: ${e.message || 'Could not verify photo.'}`);
+          continue;
+        }
+        valid.push({
+          id: crypto.randomUUID(),
+          file: f,
+          name: f.name || `Page ${pages.length + valid.length + 1}`,
+          size: f.size,
+          previewUrl: URL.createObjectURL(f),
+        });
       }
-      const err = validateFile(f);
-      if (err) {
-        setPageError(`${f.name}: ${err}`);
-        continue;
-      }
-      const l1 = await checkImageQuality(f);
-      if (!l1.ok) {
-        setPageError(`${f.name}: ${l1.message}`);
-        continue;
-      }
-      valid.push({
-        id: crypto.randomUUID(),
-        file: f,
-        name: f.name || `Page ${pages.length + valid.length + 1}`,
-        size: f.size,
-        previewUrl: URL.createObjectURL(f),
-      });
+      if (valid.length) addStagedPages(valid);
+      if (errors.length) setPageError(errors.join(' '));
+    } finally {
+      setCheckingPages(false);
     }
-    if (valid.length) addStagedPages(valid);
   };
 
   const combineAndUpload = async () => {
@@ -237,12 +252,19 @@ export default function NewDocument() {
                 variant="primary"
                 size="sm"
                 icon="camera"
+                disabled={checkingPages || combining}
                 onClick={() => pageScanInput.current?.click()}
               >
                 Take photo
               </Button>
-              <Button size="sm" icon="upload" onClick={() => pageFileInput.current?.click()}>
-                Choose photos
+              <Button
+                size="sm"
+                icon="upload"
+                loading={checkingPages}
+                disabled={combining}
+                onClick={() => pageFileInput.current?.click()}
+              >
+                {checkingPages ? 'Checking…' : 'Choose photos'}
               </Button>
             </div>
           </div>
